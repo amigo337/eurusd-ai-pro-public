@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>לוח אמינות ואימות – EUR/USD AI PRO</title>
+<style>:root{--bg:#0c0e0d;--p:#151917;--p2:#1c211e;--l:#2a312d;--t:#e6ebe8;--m:#8a958f;--g:#3ddc84;--r:#ff6b6b;--y:#f2c14e;--b:#6ea8fe}*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--t);font:14px/1.55 "Heebo","Segoe UI",Arial,sans-serif;padding-top:env(safe-area-inset-top,0px)}
+header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--l);background:var(--p)}h1{font-size:18px;margin:0}h1 b{color:var(--g)}a{color:var(--g)}
+main{max-width:1200px;margin:auto;padding:12px;display:grid;gap:12px}.c{background:var(--p);border:1px solid var(--l);border-radius:8px;padding:14px}h2{font-size:14px;margin:0 0 10px;color:var(--m)}
+.grid{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(270px,1fr))}.k{background:var(--p2);border-radius:8px;padding:10px;border-inline-start:4px solid var(--l)}
+.k.PASSED{border-color:var(--g)}.k.FAILED{border-color:var(--r)}.k.INSUFFICIENT_DATA{border-color:var(--y)}.k.NOT_TESTED{border-color:var(--m)}
+.b{display:inline-block;padding:1px 10px;border-radius:20px;font-size:12px;border:1px solid var(--l);font-weight:600}.b.PASSED{color:var(--g);border-color:var(--g)}.b.FAILED{color:var(--r);border-color:var(--r)}.b.INSUFFICIENT_DATA{color:var(--y);border-color:var(--y)}.b.NOT_TESTED{color:var(--m)}
+.k b.t{display:block;margin-bottom:4px}.d{color:var(--m);font-size:12.5px;margin-top:6px}.big{font-size:22px;font-weight:700}.mut{color:var(--m)}
+.kv{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:6px}.kv div{background:var(--p2);border-radius:6px;padding:6px 8px}.kv span{display:block;color:var(--m);font-size:11px}
+button{background:var(--p2);color:var(--t);border:1px solid var(--l);border-radius:6px;padding:8px 14px;font:inherit;cursor:pointer}button:hover:not(:disabled){background:var(--l)}button:disabled{opacity:.4}button:focus-visible,a:focus-visible{outline:2px solid var(--g);outline-offset:2px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}ul{margin:6px 0;padding-inline-start:18px}.neg{color:var(--r)}.pos{color:var(--g)}svg{width:100%;height:80px;background:var(--p2);border-radius:6px}</style></head>
+<body><header><h1>EUR/USD <b>AI PRO</b> · לוח אמינות ואימות</h1><div class="row"><a href="/">לוח הבקרה</a> <a href="/setup">הגדרות</a></div></header>
+<main>
+<section class="c" id="ov"><div class="mut">טוען…</div></section>
+<section class="c"><h2>פעולות</h2><div class="row"><button id="rv">הרץ אימות היסטורי (קריאת API אחת)</button><select id="rvn" aria-label="נרות" style="background:var(--p2);color:var(--t);border:1px solid var(--l);border-radius:6px;padding:8px"><option value="5000">5,000 נרות</option><option value="3000">3,000 נרות</option><option value="1500">1,500 נרות</option></select><button id="cc">השווה למקור עצמאי</button><button id="fw"></button><button id="rf">רענן</button></div><div id="msg" role="status" class="d"></div>
+<div class="d">אימות היסטורי: מחלק נרות היסטוריים (70% פנימי / 30% חיצוני, לפי זמן) ומריץ עם ספרד, החלקה ועמלה. בדיקה קדימה: כשהיא פעילה המערכת פותחת <b>עסקאות נייר</b> אוטומטית על נתוני שוק חדשים, רק כשמנהל הסיכונים אישר. אין כסף אמיתי.</div></section>
+<section class="c"><h2>תוצאות הבדיקות</h2><div class="grid" id="checks"></div></section>
+<section class="c"><h2>ביצועים לפי מדגם</h2><div id="perf"></div></section>
+<section class="c"><h2>פיזור החלטות</h2><div id="dist"></div></section>
+<section class="c"><h2>קריטריונים מוצהרים (נקבעו מראש, לא מכוונים לתוצאות)</h2><div class="kv" id="crit"></div><ul class="d"><li>PASSED = עמד בקריטריונים על המדגם הנבדק בלבד. אינו אומר "רווחי" או "אמין".</li><li>INSUFFICIENT_DATA = אין מספיק עסקאות/ימים/נתונים למסקנה. NOT_TESTED = הבדיקה לא הורצה או שאין לה מקור.</li><li>המסקנה הכוללת אף פעם אינה "רווחי". היא יכולה להיות רק PASSED / FAILED / INSUFFICIENT_DATA / NOT_TESTED.</li></ul></section>
+</main><script src="/reliability.js"></script></body></html>

@@ -35,12 +35,12 @@ before(async () => {
 });
 after(() => { mock.closeAllConnections?.(); mock.close(); });
 
-const mk = (extra = {}) => createApp({ DB_PATH: ':memory:', TWELVEDATA_API_KEY: 'SECRETKEY123', TWELVEDATA_BASE_URL: `http://127.0.0.1:${mockPort}`, REQUEST_TIMEOUT_MS: '400', ...extra });
+const mk = (extra = {}) => createApp({ CROSSCHECK_ENABLED: '0', DB_PATH: ':memory:', TWELVEDATA_API_KEY: 'SECRETKEY123', TWELVEDATA_BASE_URL: `http://127.0.0.1:${mockPort}`, REQUEST_TIMEOUT_MS: '400', ...extra });
 const get = (app, p) => fetch(`http://127.0.0.1:${app.server.address().port}${p}`);
 const run = async (app, fn) => { await new Promise((ok) => app.server.listen(0, '127.0.0.1', ok)); try { await fn(); } finally { await app.stop(); } };
 
 test('no key -> not_configured, unusable, 503, setup hint', async () => {
-  const app = createApp({ DB_PATH: ':memory:',});
+  const app = createApp({ CROSSCHECK_ENABLED: '0', DB_PATH: ':memory:',});
   await run(app, async () => {
     await app.pollOnce();
     const r = await get(app, '/api/market'); const j = await r.json();
@@ -81,7 +81,7 @@ test('timeout -> error', async () => {
 
 async function closedPort() { const s = require('net').createServer(); await new Promise((ok) => s.listen(0, '127.0.0.1', ok)); const p = s.address().port; await new Promise((ok) => s.close(ok)); return p; }
 test('unreachable provider -> error', async () => {
-  const app = createApp({ DB_PATH: ':memory:', TWELVEDATA_API_KEY: 'SECRETKEY123', TWELVEDATA_BASE_URL: `http://127.0.0.1:${await closedPort()}`, REQUEST_TIMEOUT_MS: '400' });
+  const app = createApp({ CROSSCHECK_ENABLED: '0', DB_PATH: ':memory:', TWELVEDATA_API_KEY: 'SECRETKEY123', TWELVEDATA_BASE_URL: `http://127.0.0.1:${await closedPort()}`, REQUEST_TIMEOUT_MS: '400' });
   await run(app, async () => { await app.pollOnce(); const j = app.view(); assert.equal(j.status, 'error'); assert.equal(j.usable, false); assert.match(j.error, /ECONNREFUSED/, 'real cause is shown, not just "fetch failed"'); assert.ok(!/fetch failed/.test(j.error)); });
 });
 
@@ -96,7 +96,7 @@ test('error then recovery -> usable again, old data not served during error', as
 });
 
 test('routing and host protection', async () => {
-  const app = createApp({ DB_PATH: ':memory:',});
+  const app = createApp({ CROSSCHECK_ENABLED: '0', DB_PATH: ':memory:',});
   await run(app, async () => {
     assert.equal((await get(app, '/nope')).status, 404);
     assert.equal((await get(app, '/../server.js')).status, 404);
@@ -108,7 +108,7 @@ test('routing and host protection', async () => {
 });
 
 test('test endpoint: refuses without key, rate limits repeated calls', async () => {
-  mode = 'fresh'; const noKey = createApp({ DB_PATH: ':memory:',});
+  mode = 'fresh'; const noKey = createApp({ CROSSCHECK_ENABLED: '0', DB_PATH: ':memory:',});
   await run(noKey, async () => { const r = await fetch(`http://127.0.0.1:${noKey.server.address().port}/api/test/marketdata`, { method: 'POST', headers: { 'X-Requested-With': 'eurusd-ui' } }); assert.equal(r.status, 400); });
   const app = mk();
   await run(app, async () => {

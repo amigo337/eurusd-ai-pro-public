@@ -30,7 +30,7 @@ const post = (port, p, b, h = {}) => raw(port, { method: 'POST', path: p, header
 async function boot(env = {}, dbFile = ':memory:') {
   e = E; fakeNow = Date.parse(S[E].t) + 60000; upMode = 'ok';
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'api-'));
-  const app = createApp({ DB_PATH: dbFile, AUDIT_LOG_DIR: dir, TWELVEDATA_API_KEY: 'KEY123456', TWELVEDATA_BASE_URL: `http://127.0.0.1:${upPort}`, REQUEST_TIMEOUT_MS: '3000', ...env }, { clock: () => fakeNow });
+  const app = createApp({ CROSSCHECK_ENABLED: '0', DB_PATH: dbFile, AUDIT_LOG_DIR: dir, TWELVEDATA_API_KEY: 'KEY123456', TWELVEDATA_BASE_URL: `http://127.0.0.1:${upPort}`, REQUEST_TIMEOUT_MS: '3000', ...env }, { clock: () => fakeNow });
   await new Promise((ok) => app.server.listen(0, '127.0.0.1', ok)); return { app, dir, port: app.server.address().port };
 }
 
@@ -131,7 +131,7 @@ test('telegram: test endpoint, only configured event types are sent, failures su
 
 test('webhook: disabled by default; with secret every invalid case is rejected; valid never executes; no cookie needed', async () => {
   const off = await boot(); try { assert.equal((await post(off.port, '/webhooks/tradingview', {})).status, 404); } finally { await off.app.stop(); }
-  assert.throws(() => createApp({ DB_PATH: ':memory:', TRADINGVIEW_WEBHOOK_SECRET: 'short' }), /קצר/);
+  assert.throws(() => createApp({ CROSSCHECK_ENABLED: '0', DB_PATH: ':memory:', TRADINGVIEW_WEBHOOK_SECRET: 'short' }), /קצר/);
   const SEC = 'x'.repeat(10) + 'SeCrEt-Webhook-123456789'; const { app, port } = await boot({ TRADINGVIEW_WEBHOOK_SECRET: SEC, APP_PASSWORD_HASH: hashPassword('a long test password') });
   const body = (o) => JSON.stringify({ secret: SEC, symbol: 'EURUSD', tf: '5', side: 'BUY', price: 1.1, sl: 1.099, tp: 1.102, time: new Date().toISOString(), ...o });
   const wh = (b, h = { 'Content-Type': 'application/json' }) => raw(port, { method: 'POST', path: '/webhooks/tradingview', headers: h, body: b });

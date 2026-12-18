@@ -12,7 +12,7 @@ test('ui: renders without errors and escapes hostile provider/calendar text', as
   const up = http.createServer((req, res) => { res.writeHead(200, { 'Content-Type': 'application/json' }); const t = new Date(Math.floor(Date.now() / 300000) * 300000).toISOString().slice(0, 19).replace('T', ' ');
     res.end(JSON.stringify(mode === 'ok' ? { status: 'ok', values: [{ datetime: t, open: '1.1', high: '1.1002', low: '1.0998', close: '1.1001' }] } : { status: 'error', code: 400, message: EVIL })); });
   await new Promise((ok) => up.listen(0, '127.0.0.1', ok));
-  const app = createApp({ DB_PATH: ':memory:', AUDIT_LOG_DIR: fs.mkdtempSync('/tmp/ui-'), TWELVEDATA_API_KEY: 'K1234567', TWELVEDATA_BASE_URL: `http://127.0.0.1:${up.address().port}` });
+  const app = createApp({ CROSSCHECK_ENABLED: '0', DB_PATH: ':memory:', AUDIT_LOG_DIR: fs.mkdtempSync('/tmp/ui-'), TWELVEDATA_API_KEY: 'K1234567', TWELVEDATA_BASE_URL: `http://127.0.0.1:${up.address().port}` });
   await new Promise((ok) => app.server.listen(0, '127.0.0.1', ok)); const base = `http://127.0.0.1:${app.server.address().port}`;
   try {
     await app.pollOnce(); mode = 'err'; await app.pollOnce(); // ok -> error transition creates a provider_down notification containing hostile text
@@ -22,6 +22,8 @@ test('ui: renders without errors and escapes hostile provider/calendar text', as
     const sb = { document: doc, location: { href: '' }, fetch: (u, o) => fetch(base + u, o), setInterval: () => 0, confirm: () => true, console, URL };
     vm.createContext(sb); vm.runInContext(fs.readFileSync(path.join(__dirname, '../public/app.js'), 'utf8'), sb);
     await sb.pullAll(); await sb.pullSlow(); await new Promise((r) => setTimeout(r, 100));
+    await sb.loadTf(true); await sb.pullHealth(); for (const id of ['tfbar', 'ind', 'health']) assert.ok(els[id] && els[id].innerHTML, 'rendered: ' + id);
+    assert.match(els.tfbar.innerHTML, /M1[\s\S]*D1/); assert.match(els.health.innerHTML, /מסד נתונים/);
     for (const id of ['banner', 'notes', 'evlist', 'dec', 'agents', 'stats', 'hist', 'acct', 'open']) assert.ok(els[id], 'element touched: ' + id);
     assert.match(els.banner.innerHTML, /&lt;img/, 'provider error shown escaped'); assert.ok(!els.banner.innerHTML.includes('<img'), 'banner has no raw tag');
     assert.match(els.notes.innerHTML, /&lt;img/); assert.ok(!els.notes.innerHTML.includes('<img')); assert.match(els.evlist.innerHTML, /&lt;img/); assert.ok(!els.evlist.innerHTML.includes('<img'));

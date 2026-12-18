@@ -1,0 +1,36 @@
+# Render Blueprint for EUR/USD AI PRO (paper trading only). Review costs in the Render dashboard before approving.
+services:
+  - type: web
+    name: eurusd-ai-pro
+    runtime: node
+    plan: starter            # persistent disks are not available on the free plan
+    region: frankfurt
+    buildCommand: node --version
+    startCommand: npm start
+    healthCheckPath: /healthz
+    autoDeploy: true
+    disk:
+      name: eurusd-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_VERSION
+        value: 22.14.0
+      - key: HOST
+        value: 0.0.0.0
+      - key: DB_PATH
+        value: /var/data/eurusd.db
+      - key: AUDIT_LOG_DIR
+        value: /var/data/logs
+      - key: REQUIRE_HTTPS
+        value: "1"
+      - key: TRUST_PROXY
+        value: "1"
+      - key: POLL_SECONDS
+        value: "120"
+      - key: TWELVEDATA_API_KEY
+        sync: false          # you enter this in the Render dashboard; never committed
+      - key: APP_PASSWORD_HASH
+        sync: false          # output of npm run hash-password; never the plain password
+      - key: ALLOWED_HOSTS
+        sync: false          # your onrender.com hostname (or custom domain)

@@ -1,4 +1,4 @@
-# Third-party licenses and terms (EUR/USD AI PRO 1.0.0-rc1)
+# Third-party licenses and terms (EUR/USD AI PRO 1.1.0-rc1)
 
 Audit date: 2026-11-20. Engineering inventory, **not legal advice**, and not a certification that the project is copyright-free. **Not verified** = could not be confirmed here.
 
@@ -17,6 +17,7 @@ Only Node built-ins are used (`http`, `fs`, `path`, `crypto`, `node:sqlite`, `no
 | **TradingView widget** (`tv.js`, `FX:EURUSD`) | Attribution must remain clearly visible on charts used outside tradingview.com and must not be altered or removed. Widgets are free with default branding; no data API; data cannot be exported; Pine scripts/strategies cannot be added to widgets | Do not hide the branding; do not scrape/re-export chart data. The chart never feeds the analysis. TradingView's separate "Advanced Charts" library is **not used**. **Not verified:** that the legacy `tv.js` loader remains supported (TradingView documents a newer Web Component format and says existing embeds keep working). Review https://www.tradingview.com/policies/ before any non-personal use |
 | **Twelve Data API** | Free **Basic** plan: individuals, personal and non-commercial use; display/redistribution limited to internal personal use; Basic/Grow users may not display or redistribute data to third parties; Business plans add external display rights; about 800 requests/day. The pricing page also calls Basic "internal non-display usage only" | **Single-user personal tool only.** Do not let others see prices, and do not use commercially, without the right plan and written confirmation. **Not verified:** whether showing the price on your own personal dashboard fits the "non-display" wording; ask Twelve Data support |
 | **Telegram Bot API** | Telegram Bot terms apply | Personal notification bot; review Telegram's terms if used beyond personal use. **Not verified** in detail |
+| **Frankfurter / ECB reference rates** (`api.frankfurter.dev`, optional cross-check) | **Not verified.** Terms and attribution requirements were not checked against the live service | Used only as a sanity check, no redistribution or display of its data beyond the rate shown on the local reliability page. Review its terms or set `CROSSCHECK_ENABLED=0` |
 | **TradingView alerts/webhooks** (optional) | Per TradingView's docs, webhook alerts need a paid plan and standard ports | **Not verified**; check your plan |
 
 ## 3. Assets

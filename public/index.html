@@ -37,6 +37,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:right;
 #notes{max-height:220px;overflow:auto;margin:0;padding:0;list-style:none}#notes li{padding:6px 0;border-bottom:1px solid var(--l)}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 
+.tfb{padding:4px 10px}.tfb.on{border-color:var(--g);color:var(--g)}
 .big{font-size:30px;font-weight:700;direction:ltr;text-align:right}.big.BUY{color:var(--g)}.big.SELL{color:var(--r)}.big.WAIT{color:var(--y)}
 ul.l{margin:6px 0;padding-inline-start:18px}ul.l li{margin:2px 0}.mut{color:var(--m)}details summary{cursor:pointer;color:var(--g)}
 .f{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}.f label{font-size:12px;color:var(--m)}.f input,input[type=text],input[type=datetime-local],select{width:100%;background:var(--p2);border:1px solid var(--l);color:var(--t);border-radius:6px;padding:7px;font:inherit}
@@ -50,7 +51,7 @@ ul.l{margin:6px 0;padding-inline-start:18px}ul.l li{margin:2px 0}.mut{color:var(
 <div class="row" aria-live="polite">
 <span class="badge" id="p-srv">שרת: בודק…</span><span class="badge" id="p-md">נתוני שוק: בודק…</span><span class="badge" id="p-fr">טריות: —</span>
 <span class="badge" id="p-tv">TradingView: טוען…</span><span class="badge" id="p-tg">טלגרם: —</span><span class="badge" id="p-db">מסד נתונים: —</span>
-<a href="/setup">הגדרות חיבורים</a> <a href="#" id="logout">יציאה</a>
+<a href="/reliability">אמינות ואימות</a> <a href="/setup">הגדרות חיבורים</a> <a href="#" id="logout">יציאה</a>
 </div>
 </header>
 <div id="banner" role="alert"></div>
@@ -62,6 +63,9 @@ ul.l{margin:6px 0;padding-inline-start:18px}ul.l li{margin:2px 0}.mut{color:var(
 <div class="note">הגרף של TradingView הוא תצוגה בלבד ואינו מזין את הניתוח. הניתוח מבוסס רק על נרות M5 מספק נתוני השוק, ורק כשהם טריים.</div>
 </section>
 
+<section class="c s8"><div class="row" style="justify-content:space-between"><h2>מדדים טכניים וסנטימנט</h2><div class="row" id="tfbar" role="group" aria-label="טווח זמן"></div></div>
+<div class="kv" id="ind"><div class="mut">ממתין לנתונים…</div></div><div class="note" id="indnote"></div></section>
+<section class="c s4"><h2>בריאות המערכת</h2><ul class="l" id="health"><li class="mut">בודק…</li></ul></section>
 <section class="c s4"><h2>מרכז החלטות</h2><div id="dec" class="mut">ממתין לניתוח הראשון…</div>
 <div class="row" style="margin-top:10px"><button class="buy" id="appr" disabled>אשר (סימולציה)</button><button id="rej" disabled>דחה</button><button id="full">ניתוח מלא</button></div><div id="msg" role="status"></div></section>
 

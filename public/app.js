@@ -18,6 +18,7 @@ function renderMarket(){
  const pe=$('price');if(usable){pe.textContent=f5(M.price);pe.className='price';$('psrc').textContent='מקור: '+M.source+' · נר M5 מ-'+new Date(M.candleTime).toISOString().slice(11,16)+' UTC · רענון שרת כל '+M.pollSeconds+' ש׳ · ספרד: לא זמין מהספק'}else{pe.textContent='אין מחיר שמיש';pe.className='price none';$('psrc').textContent=''}
 }
 /* ---------- decision + agents ---------- */
+function zone(p){const st=(SIM&&SIM.settings)||{spreadPips:0.8,slipPips:0.2},w=(st.spreadPips/2+st.slipPips)*PIP,d=p.side==='BUY'?1:-1,a=Number(p.entry),b=a+d*w;return f5(Math.min(a,b))+' – '+f5(Math.max(a,b))+' (מחיר הכניסה בפועל בסימולציה כולל חצי ספרד והחלקה)'}
 function renderDecision(){
  const d=D&&D.decision;if(!d){$('appr').disabled=true;$('rej').disabled=true;$('dec').innerHTML='<span class="mut">אין עדיין החלטה. הניתוח הראשון יופיע כשייסגר נר M5 (נדרשים 60 נרות סגורים).</span>';
   $('agents').innerHTML=['אנליסט שוק','אנליסט פרייס אקשן','אנליסט סקאלפינג','אנליסט חדשות','מנהל סיכונים','סוכן החלטה סופי'].map((n,i)=>`<div class="a"><b>${i+1}. ${esc(n)}</b><span class="badge warn">ממתין לניתוח ראשון</span></div>`).join('');return}
@@ -25,8 +26,9 @@ function renderDecision(){
  $('dec').innerHTML=`<div class="big ${esc(d.action)}">${esc(d.action)}</div><div>${esc(ST_L[d.status]||d.status)} · נר ${esc(d.candleTime.slice(11,16))} UTC</div>
  <div class="kv" style="margin:8px 0"><div><span>ציון ביטחון (היוריסטי)</span>${esc(Math.round(d.confidence*100))}%</div><div><span>ציון משוקלל</span>${esc(d.weightedScore)}</div></div>
  <div class="note">${esc(d.confidenceNote)}</div>
- ${p?`<div class="a" style="margin-top:8px;border-color:${d.proposal?'var(--g)':'var(--r)'}"><b>${d.proposal?'הצעת עסקה':'הצעה שנדחתה'}: ${esc(p.side)}</b><span style="direction:ltr;display:inline-block">Entry ${esc(p.entry)} | SL ${esc(p.sl)} (${esc(p.slPips)}p) | TP ${esc(p.tp)} (${esc(p.tpPips)}p) | R:R ${esc(p.rr)}</span></div>`:''}
+ ${p?`<div class="a" style="margin-top:8px;border-color:${d.proposal?'var(--g)':'var(--r)'}"><b>${d.proposal?'הצעת עסקה':'הצעה שנדחתה'}: ${esc(p.side)}</b><span style="direction:ltr;display:inline-block">Entry ${esc(p.entry)} | SL ${esc(p.sl)} (${esc(p.slPips)}p) | TP ${esc(p.tp)} (${esc(p.tpPips)}p) | R:R ${esc(p.rr)}</span><br><span class="mut" style="direction:ltr;display:inline-block">אזור כניסה: ${esc(zone(p))}</span></div>`:''}
  <div style="margin-top:8px"><b>מנהל סיכונים:</b> ${d.risk?(d.risk.approved?'<span class="pos">אישר</span>':'<span class="neg">וטו</span>'):'<span class="mut">לא נבדקה עסקה</span>'}</div>
+ <details><summary>איך מחושב ציון הביטחון</summary><div class="note">${esc(d.confidenceFormula||'')}</div></details>
  <details><summary>ראיות תומכות (${d.supporting.length})</summary>${li(d.supporting)}</details><details><summary>ראיות סותרות ואזהרות (${d.conflicting.length})</summary>${li(d.conflicting)}</details>
  <details ${d.action==='WAIT'?'open':''}><summary>סיבות לדחייה / המתנה (${d.rejectionReasons.length})</summary>${li(d.rejectionReasons)}</details>`;
  const can=d.status==='pending'&&M&&M.usable&&!M.halted;$('appr').disabled=!can;$('rej').disabled=d.status!=='pending';
@@ -77,7 +79,7 @@ function renderBt(r,err){if(!r){$('btres').innerHTML='<div class="neg">'+esc(err
 async function pullAll(){
  try{const r=await api('/api/market');M=r.j;pill('p-srv','שרת: מחובר','ok')}catch(e){if(e.message==='401')return;M=null;pill('p-srv','שרת: לא זמין','bad')}
  renderMarket();
- try{const [d,s,n]=await Promise.all([api('/api/decision'),api('/api/sim'),api('/api/notifications')]);D=d.j;SIM=s.j;renderDecision();renderSim();renderNotes(n.j.notifications||[])}catch(e){}
+ try{const [d,s,n]=await Promise.all([api('/api/decision'),api('/api/sim'),api('/api/notifications')]);D=d.j;SIM=s.j;renderDecision();renderSim();renderInd();renderNotes(n.j.notifications||[])}catch(e){}
 }
 async function pullSlow(){try{const r=await api('/api/status');ST=r.j;renderStatus()}catch(e){}loadEvents()}
 setInterval(pullAll,5000);setInterval(pullSlow,20000);setInterval(renderMarket,15000);pullAll();pullSlow();
@@ -89,3 +91,25 @@ function tvState(ok,m){pill('p-tv','TradingView: '+(ok?'נטען':'שגיאה'),
  s.onload=()=>{try{new TradingView.widget({autosize:true,symbol:'FX:EURUSD',interval:'5',timezone:'Etc/UTC',theme:'dark',style:'1',locale:'he',toolbar_bg:'#151917',enable_publishing:false,allow_symbol_change:false,container_id:'tv'});let n=0;const iv=setInterval(()=>{if($('tv').querySelector('iframe')){clearInterval(iv);tvState(true)}else if(++n>30){clearInterval(iv);tvState(false,'לא נוצר אלמנט גרף תוך 15 שניות')}},500)}catch(e){tvState(false,e.message)}};
  s.onerror=()=>tvState(false,'הסקריפט נחסם או שאין חיבור לאינטרנט');document.head.appendChild(s)})();
 $('logout').onclick=async e=>{e.preventDefault();try{await api('/api/logout',{})}catch(x){}location.href='/login'};
+
+/* ---------- timeframes, indicators, sentiment, health ---------- */
+const TFS=['M1','M5','M15','M30','H1','H4','D1'],TVI={M1:'1',M5:'5',M15:'15',M30:'30',H1:'60',H4:'240',D1:'D'};
+let curTf='M5',tfData=null,tfErr='',tfBusy=false;
+function drawTfBar(){$('tfbar').innerHTML=TFS.map(t=>`<button class="tfb${t===curTf?' on':''}" data-tf="${t}" aria-pressed="${t===curTf}">${t}</button>`).join('')+'<button id="tfref" title="משיכה מחדש (קריאת API)">↻</button>';
+ document.querySelectorAll('.tfb').forEach(b=>b.onclick=()=>{curTf=b.dataset.tf;tfData=null;tfErr='';drawTfBar();renderInd();loadTf(false);mountTv()});$('tfref').onclick=()=>loadTf(true)}
+async function loadTf(force){if(curTf==='M5'&&!force)return;tfBusy=true;renderInd();try{const r=await api('/api/candles?tf='+curTf+'&n=250');if(r.ok){tfData=r.j;tfErr=''}else{tfData=null;tfErr=r.j.error||'נכשל'}}catch(e){tfErr='שגיאת תקשורת'}tfBusy=false;renderInd()}
+function renderInd(){
+ let i=null,src='',note='';
+ if(curTf==='M5'&&!tfData){const d=D&&D.decision;i=d&&d.indicators;src=d?'נר M5 סגור '+d.candleTime.slice(11,16)+' UTC (מתוך הניתוח האחרון)':''}
+ else if(tfData){i=tfData.indicators;src=tfData.tf+' · '+tfData.candles.length+' נרות סגורים · נמשך '+new Date(tfData.fetchedAt).toLocaleTimeString('he-IL')+(tfData.cached?' (מהמטמון)':'')}
+ if(tfBusy){$('ind').innerHTML='<div class="mut">טוען…</div>';return}
+ if(tfErr){$('ind').innerHTML='<div class="neg">'+esc(tfErr)+'</div>';$('indnote').textContent='';return}
+ if(!i){$('ind').innerHTML='<div class="mut">אין נתונים לטווח זה עדיין.</div>';$('indnote').textContent='';return}
+ const L={BULLISH:'שורי',BEARISH:'דובי',NEUTRAL:'ניטרלי'},V={high:'גבוהה',normal:'רגילה',low:'נמוכה'},T={up:'עולה',down:'יורדת',flat:'מישורית'};
+ const rows=[['סנטימנט',L[i.sentimentLabel]+' ('+i.sentiment.toFixed(2)+')'],['מגמה (EMA20/50)',T[i.trend]],['RSI(14)',i.rsi.toFixed(1)],['MACD',(i.macd/PIP).toFixed(2)+'p'],['MACD סיגנל',(i.macdSignal/PIP).toFixed(2)+'p'],['היסטוגרמה',(i.macdHist/PIP).toFixed(2)+'p'],['EMA20',f5(i.ema20)],['EMA50',f5(i.ema50)],['EMA200'+(i.ema200Reliable?'':' (חלקי)'),f5(i.ema200)],['ATR(14)',i.atrPips.toFixed(1)+' פיפס'],['תנודתיות',V[i.volatility]+' ('+i.volRatio.toFixed(2)+'×)'],['התנגדות קרובה',i.resistance?f5(i.resistance):'—'],['תמיכה קרובה',i.support?f5(i.support):'—']];
+ $('ind').innerHTML=rows.map(r=>`<div><span>${esc(r[0])}</span>${esc(r[1])}</div>`).join('');
+ $('indnote').textContent=src+'. סנטימנט = ממוצע 4 הצבעות: EMA20 מול EMA50, RSI מעל 55/מתחת 45, היסטוגרמת MACD, מחיר מול EMA200. מחושב מהנרות, לא סנטימנט שוק/חדשות.'}
+async function pullHealth(){try{const r=await api('/api/health');if(!r.ok)return;const h=r.j,li=(ok,t)=>`<li class="${ok?'pos':'neg'}">${ok?'●':'○'} ${esc(t)}</li>`,m=h.marketData;
+ $('health').innerHTML=[li(true,'שרת פעיל '+Math.floor(h.server.uptimeSec/60)+' דק׳'),li(m.status==='connected','נתוני שוק: '+m.status+(m.failures?' (כשלונות: '+m.failures+')':'')+(m.latencyMs!=null?' · '+m.latencyMs+'ms':'')),li(h.database.ok,'מסד נתונים'),li(!!h.analysis.lastDecisionAt,'ניתוח אחרון: '+(h.analysis.lastDecisionAt?new Date(h.analysis.lastDecisionAt).toLocaleTimeString('he-IL'):'עדיין לא')),`<li class="mut">טלגרם: ${h.telegram.configured?(h.telegram.lastError?'שגיאה':'מוגדר'):'לא מוגדר'} · Webhook: ${h.webhook?'פעיל':'כבוי'}</li>`,li(!h.halted,'סימולציה: '+(h.halted?'מושהית (חירום)':'פעילה'))].join('')}catch(e){}}
+function mountTv(){const box=$('tv');box.innerHTML='';if(typeof TradingView==='undefined')return;try{new TradingView.widget({autosize:true,symbol:'FX:EURUSD',interval:TVI[curTf],timezone:'Etc/UTC',theme:'dark',style:'1',locale:'he',toolbar_bg:'#151917',enable_publishing:false,allow_symbol_change:false,container_id:'tv'})}catch(e){tvState(false,e.message)}}
+drawTfBar();pullHealth();setInterval(pullHealth,15000);setInterval(()=>{if(curTf==='M5'&&!tfData)renderInd()},5000);

@@ -30,7 +30,7 @@ after(() => { up.closeAllConnections?.(); up.close(); });
 
 async function boot(env = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-'));
-  const app = createApp({ DB_PATH: ':memory:', TWELVEDATA_BASE_URL: `http://127.0.0.1:${upPort}`, AUDIT_LOG_DIR: dir, REQUEST_TIMEOUT_MS: '500', ...env });
+  const app = createApp({ CROSSCHECK_ENABLED: '0', DB_PATH: ':memory:', TWELVEDATA_BASE_URL: `http://127.0.0.1:${upPort}`, AUDIT_LOG_DIR: dir, REQUEST_TIMEOUT_MS: '500', ...env });
   await new Promise((ok) => app.server.listen(0, '127.0.0.1', ok));
   return { app, dir, port: app.server.address().port };
 }
@@ -158,14 +158,14 @@ test('secrets: API key (plain and URL-encoded) never reaches any response, even 
 test('ssrf/redirect: provider redirect is not followed; unsafe base URLs refuse to start', async () => {
   upMode = 'redirect'; const { app } = await boot({ TWELVEDATA_API_KEY: 'K1234567' });
   try { await app.pollOnce(); assert.equal(app.view().status, 'error'); assert.equal(app.view().usable, false); } finally { await app.stop(); }
-  for (const u of ['http://evil.example.com', 'file:///etc/passwd', 'ftp://x', 'not a url']) assert.throws(() => createApp({ DB_PATH: ':memory:', TWELVEDATA_BASE_URL: u }), undefined, u);
-  assert.doesNotThrow(() => createApp({ DB_PATH: ':memory:', TWELVEDATA_BASE_URL: 'https://api.twelvedata.com' }));
+  for (const u of ['http://evil.example.com', 'file:///etc/passwd', 'ftp://x', 'not a url']) assert.throws(() => createApp({ CROSSCHECK_ENABLED: '0', DB_PATH: ':memory:', TWELVEDATA_BASE_URL: u }), undefined, u);
+  assert.doesNotThrow(() => createApp({ CROSSCHECK_ENABLED: '0', DB_PATH: ':memory:', TWELVEDATA_BASE_URL: 'https://api.twelvedata.com' }));
   upMode = 'ok';
 });
 
 test('fail-closed startup: non-local HOST without password hash refuses to start', () => {
-  assert.throws(() => createApp({ DB_PATH: ':memory:', HOST: '0.0.0.0' }), /APP_PASSWORD_HASH/);
-  assert.doesNotThrow(() => createApp({ DB_PATH: ':memory:', HOST: '0.0.0.0', APP_PASSWORD_HASH: HASH }));
+  assert.throws(() => createApp({ CROSSCHECK_ENABLED: '0', DB_PATH: ':memory:', HOST: '0.0.0.0' }), /APP_PASSWORD_HASH/);
+  assert.doesNotThrow(() => createApp({ CROSSCHECK_ENABLED: '0', DB_PATH: ':memory:', HOST: '0.0.0.0', APP_PASSWORD_HASH: HASH }));
 });
 
 // ---------- DoS ----------
