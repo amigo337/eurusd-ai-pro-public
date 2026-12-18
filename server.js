@@ -230,8 +230,8 @@ function createApp(env, opts = {}) {
     if (Date.now() > s.exp) { adminSessions.delete(sid); return false; }
     return true;
   }
-  // The administrator session unlocks ONLY historical backtesting; every other locked endpoint stays locked for everyone in the public demo.
-  const ADMIN_ALLOWED = new Set(['/api/backtest']);
+  // The administrator session unlocks ONLY the two historical-backtest actions (dashboard backtest, reliability historical validation); every other locked endpoint stays locked for everyone in the public demo.
+  const ADMIN_ALLOWED = new Set(['/api/backtest', '/api/validation/run']);
   // Public demo: endpoints that change shared state or spend provider/Telegram quota are locked (HTTP 403) unless the administrator is signed in.
   const DEMO_LOCKED = new Set(['/api/sim/reset', '/api/settings', '/api/halt', '/api/events', '/api/events/delete', '/api/forward', '/api/validation/run', '/api/test/telegram', '/api/test/marketdata', '/api/backtest']);
 

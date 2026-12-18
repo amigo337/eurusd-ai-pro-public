@@ -39,6 +39,7 @@ const raw = (port, { method = 'GET', path: p = '/', headers = {}, body } = {}) =
 });
 const J = (port, p, body, headers = {}) => raw(port, { method: 'POST', path: p, headers: { ...H, ...headers }, body: typeof body === 'string' ? body : JSON.stringify(body) });
 // ---------- no login: public access + demo write-lock ----------
+const ADMIN_OK = ['/api/backtest', '/api/validation/run']; // the only actions an admin session unlocks
 const LOCKED = [['/api/halt', { halted: true }], ['/api/settings', { minStopPips: 3 }], ['/api/events', { ts: new Date(Date.now() + 3600e3).toISOString(), title: 'x', impact: 'high' }], ['/api/events/delete', { id: 1 }], ['/api/sim/reset', { confirm: true }], ['/api/forward', { enabled: true }], ['/api/validation/run', { candles: 1000 }], ['/api/test/telegram', {}], ['/api/test/marketdata', {}], ['/api/backtest', { candles: 300 }]];
 
 test('public: no login system exists; pages and read APIs open without credentials; login routes are gone', async () => {
@@ -117,14 +118,14 @@ test('admin: wrong token -> 401 generic; 5 failures lock out even the right toke
   } finally { await app.stop(); }
 });
 
-test('admin: login sets HttpOnly SameSite=Strict cookie (Secure behind https); admin can run ONLY the backtest (all other demo locks hold); logout revokes; token never echoed', async () => {
+test('admin: login sets HttpOnly SameSite=Strict cookie (Secure behind https); admin can run ONLY the historical backtests (all other demo locks hold); logout revokes; token never echoed', async () => {
   const { app, port } = await boot({ PUBLIC_DEMO: '1', ADMIN_TOKEN: TOK, TRUST_PROXY: '1', TWELVEDATA_API_KEY: 'k'.repeat(16) });
   try {
     const r = await login(port, TOK); assert.equal(r.status, 200);
     const sc = r.headers['set-cookie'][0]; assert.match(sc, /HttpOnly/); assert.match(sc, /SameSite=Strict/); assert.doesNotMatch(sc, /Secure/); assert.ok(!r.body.includes(TOK));
     const c = cookieFrom(r), A = { Cookie: c };
     assert.equal(JSON.parse((await raw(port, { path: '/api/status', headers: A })).body).admin.signedIn, true);
-    for (const [p, b] of LOCKED.filter(([p]) => p !== '/api/backtest')) assert.equal((await J(port, p, b, A)).status, 403, p + ' stays locked even for the admin');
+    for (const [p, b] of LOCKED.filter(([p]) => !ADMIN_OK.includes(p))) assert.equal((await J(port, p, b, A)).status, 403, p + ' stays locked even for the admin');
     assert.equal(app.view().halted, false, 'admin cannot halt'); assert.equal(app.db.get('forward_auto', false), false);
     const bt = await J(port, '/api/backtest', { candles: 10 }, A); assert.equal(bt.status, 400, 'admin reaches the real handler (input validation), not the guard');
     assert.equal((await J(port, '/api/admin/logout', {}, A)).status, 200);
@@ -145,6 +146,21 @@ test('admin: backtest through the admin session fetches Twelve Data and stays pa
   } finally { await app.stop(); }
 });
 
+test('admin: the reliability page "run historical validation" (/api/validation/run): public 403, signed-in admin passes the guard and reaches the provider, everything else stays locked', async () => {
+  const { app, port } = await boot({ PUBLIC_DEMO: '1', ADMIN_TOKEN: TOK, TWELVEDATA_API_KEY: 'k'.repeat(16) });
+  try {
+    upMode = 'ok'; const hits0 = upHits;
+    const pub = await J(port, '/api/validation/run', { candles: 2000 }); assert.equal(pub.status, 403); assert.equal(upHits, hits0, 'public call never reaches the provider');
+    assert.equal((await J(port, '/api/validation/run', { candles: 2000 }, { Cookie: 'adm=' + 'e'.repeat(64) })).status, 403, 'forged session');
+    const A = { Cookie: cookieFrom(await login(port, TOK)) };
+    assert.equal((await J(port, '/api/validation/run', { candles: 10 }, A)).status, 400, 'admin reaches the real handler (input validation)');
+    const r = await J(port, '/api/validation/run', { candles: 2000 }, A); assert.notEqual(r.status, 403, 'admin is not blocked by the demo guard'); assert.ok(upHits > hits0, 'provider called only for the admin');
+    for (const [p, b] of [['/api/sim/reset', { confirm: true }], ['/api/settings', { minStopPips: 3 }], ['/api/forward', { enabled: true }], ['/api/halt', { halted: true }]]) assert.equal((await J(port, p, b, A)).status, 403, p + ' still locked for the admin');
+    assert.equal(app.db.get('forward_auto', false), false);
+    await J(port, '/api/admin/logout', {}, A); assert.equal((await J(port, '/api/validation/run', { candles: 2000 }, A)).status, 403, 'revoked session');
+  } finally { await app.stop(); }
+});
+
 test('admin: on localhost without demo mode nothing is locked and /admin page is served; admin page has no inline script', async () => {
   const { app, port } = await boot({ ADMIN_TOKEN: TOK });
   try {
@@ -152,6 +168,16 @@ test('admin: on localhost without demo mode nothing is locked and /admin page is
     const pg = await raw(port, { path: '/admin' }); assert.equal(pg.status, 200); assert.doesNotMatch(pg.body, /<script>(?!\s*<)|\son\w+\s*=/i); assert.ok(!pg.body.includes(TOK));
     assert.equal((await raw(port, { path: '/admin.js' })).status, 200);
   } finally { await app.stop(); }
+});
+
+test('gen-admin-token: prints exactly one fresh 64-hex token, differs every run, accepted by the server, writes no file', () => {
+  const { execFileSync } = require('child_process'), script = path.join(__dirname, '..', 'gen-admin-token.js'), cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'gen-'));
+  const run = () => execFileSync(process.execPath, [script], { cwd, encoding: 'utf8' });
+  const a = run(), b = run(), ta = a.match(/^ADMIN_TOKEN=([0-9a-f]{64})$/m), tb = b.match(/^ADMIN_TOKEN=([0-9a-f]{64})$/m);
+  assert.ok(ta && tb, 'token line present'); assert.notEqual(ta[1], tb[1]); assert.equal((a.match(/ADMIN_TOKEN=/g) || []).length, 1);
+  assert.deepStrictEqual(fs.readdirSync(cwd), [], 'no file written');
+  assert.doesNotThrow(() => createApp({ CROSSCHECK_ENABLED: '0', DB_PATH: ':memory:', ADMIN_TOKEN: ta[1] }));
+  assert.doesNotMatch(fs.readFileSync(script, 'utf8'), /appendFile|writeFile|createWriteStream|console\.(error|warn)|https?:\/\//, 'no persistence or network');
 });
 
 test('demo guard: status/health/validation responses never expose secrets or env values', async () => {
