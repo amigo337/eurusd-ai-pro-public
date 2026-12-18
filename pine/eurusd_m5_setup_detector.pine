@@ -1,0 +1,31 @@
+//@version=5
+// EUR/USD M5 setup detector. Sends a JSON alert to the EUR/USD AI PRO webhook.
+// UNTESTED: this script was not compiled or run on TradingView in this project. Test it on a chart first.
+// It is a setup DETECTOR for research, not a proven strategy. The app only records the alert; it never trades on it.
+// Pine scripts cannot run inside the embedded dashboard chart. Add this on tradingview.com and create an alert
+// ("Any alert() function call", once per bar close) pointing at https://YOUR-HTTPS-HOST/webhooks/tradingview
+indicator("EURUSD M5 Setup Detector", overlay=true)
+secret = input.string("PASTE_YOUR_TRADINGVIEW_WEBHOOK_SECRET", "Webhook secret")
+emaF = ta.ema(close, 20)
+emaS = ta.ema(close, 50)
+atr  = ta.atr(14)
+swH  = ta.pivothigh(high, 3, 3)
+swL  = ta.pivotlow(low, 3, 3)
+var float lastH = na
+var float lastL = na
+if not na(swH)
+    lastH := swH
+if not na(swL)
+    lastL := swL
+longSetup  = barstate.isconfirmed and emaF > emaS and ta.crossover(close, lastH)
+shortSetup = barstate.isconfirmed and emaF < emaS and ta.crossunder(close, lastL)
+plot(emaF, color=color.green, title="EMA20")
+plot(emaS, color=color.gray, title="EMA50")
+plotshape(longSetup,  "Long",  shape.triangleup,   location.belowbar, color.green, size=size.small)
+plotshape(shortSetup, "Short", shape.triangledown, location.abovebar, color.red,   size=size.small)
+f(side, p, s, t) =>
+    '{"secret":"' + secret + '","symbol":"EURUSD","tf":"5","side":"' + side + '","price":' + str.tostring(p, "#.#####") + ',"sl":' + str.tostring(s, "#.#####") + ',"tp":' + str.tostring(t, "#.#####") + ',"time":"' + str.format_time(timenow, "yyyy-MM-dd'T'HH:mm:ss'Z'", "UTC") + '"}'
+if longSetup
+    alert(f("BUY", close, close - 1.2 * atr, close + 1.8 * atr), alert.freq_once_per_bar_close)
+if shortSetup
+    alert(f("SELL", close, close + 1.2 * atr, close - 1.8 * atr), alert.freq_once_per_bar_close)

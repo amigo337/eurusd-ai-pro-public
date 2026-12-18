@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>הגדרות חיבורים – EUR/USD AI PRO</title>
+<style>
+:root{--bg:#0c0e0d;--p:#151917;--p2:#1c211e;--l:#2a312d;--t:#e6ebe8;--m:#8a958f;--g:#3ddc84;--r:#ff6b6b;--y:#f2c14e}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--t);font:14px/1.6 "Heebo","Segoe UI",Arial,sans-serif}
+main{max-width:860px;margin:auto;padding:16px}h1{font-size:20px}h1 a{font-size:13px;margin-inline-start:12px;color:var(--g)}
+.c{background:var(--p);border:1px solid var(--l);border-radius:8px;padding:14px;margin-bottom:12px}
+.c h2{margin:0 0 6px;font-size:16px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.badge{padding:1px 10px;border-radius:20px;font-size:12px;border:1px solid var(--l);color:var(--m);font-weight:400}
+.ok{color:var(--g);border-color:var(--g)}.bad{color:var(--r);border-color:var(--r)}.warn{color:var(--y);border-color:var(--y)}
+code{background:var(--p2);padding:1px 6px;border-radius:4px;direction:ltr;unicode-bidi:embed}
+pre{background:var(--p2);padding:10px;border-radius:6px;direction:ltr;text-align:left;overflow:auto}
+button{background:var(--p2);color:var(--t);border:1px solid var(--l);border-radius:6px;padding:8px 14px;font:inherit;cursor:pointer}
+button:hover{background:var(--l)}button:focus-visible,a:focus-visible{outline:2px solid var(--g);outline-offset:2px}
+a{color:var(--g)}.res{margin-top:8px;min-height:1.5em}ol{padding-inline-start:20px}
+</style>
+</head>
+<body>
+<main>
+<h1>הגדרות חיבורים <a href="/">חזרה ללוח הבקרה</a></h1>
+<div class="c"><b>איך מגדירים:</b>
+<ol><li>העתק את <code>.env.example</code> לקובץ בשם <code>.env</code> בתיקיית הפרויקט.</li>
+<li>מלא את המפתחות החסרים (המפתחות נשמרים בקובץ בלבד, לא בדפדפן).</li>
+<li>הפעל מחדש את השרת (<code>npm start</code>) ורענן עמוד זה.</li></ol></div>
+
+<div class="c" id="md"><h2>נתוני שוק EUR/USD (Twelve Data) <span class="badge" id="md-b">בודק…</span></h2>
+<div>משתנה נדרש: <code>TWELVEDATA_API_KEY</code>. מפתח חינמי: <a href="https://twelvedata.com" target="_blank" rel="noopener">twelvedata.com</a>. בדוק את מגבלות התוכנית שלך לפני שמקצרים את <code>POLL_SECONDS</code>.</div>
+<div id="md-d" style="color:var(--m)"></div>
+<button id="md-t" style="margin-top:8px">בדוק חיבור עכשיו</button><div class="res" id="md-r"></div></div>
+
+<div class="c"><h2>גרף TradingView <span class="badge" id="tv-b">לא נבדק</span></h2>
+<div>לא נדרש מפתח. הגרף נטען בדפדפן שלך מהשרתים של TradingView, ולכן נדרש חיבור אינטרנט ושאין חוסם פרסומות או חומת אש שחוסמים את <code>s3.tradingview.com</code>. הגרף מציג את הנתונים של TradingView ואינו מזין את מנוע הניתוח.</div>
+<button id="tv-t" style="margin-top:8px">בדוק טעינת סקריפט</button><div class="res" id="tv-r"></div></div>
+
+<div class="c"><h2>התראות טלגרם (אופציונלי) <span class="badge" id="tg-b">בודק…</span></h2>
+<div>משתנים: <code>TELEGRAM_BOT_TOKEN</code>, <code>TELEGRAM_CHAT_ID</code>. נשלחות רק התראות חשובות (הזדמנות, פתיחה/סגירה של עסקה, חדשות קרובות, תקלת נתונים, עצירת חירום). כל ההתראות מופיעות גם בלוח הבקרה.</div>
+<div id="tg-d" style="color:var(--m)"></div><button id="tg-t" style="margin-top:8px">שלח הודעת בדיקה</button><div class="res" id="tg-r"></div></div>
+
+<div class="c"><h2>Webhook מ-TradingView (אופציונלי) <span class="badge" id="wh-b">בודק…</span></h2>
+<div>משתנה: <code>TRADINGVIEW_WEBHOOK_SECRET</code> (מחרוזת אקראית של 24 תווים לפחות). ה-webhook רק מתעד התראה חיצונית. הוא לעולם לא פותח עסקה. כדי ש-TradingView יגיע אליו נדרשת כתובת HTTPS ציבורית, ראה SECURITY_AUDIT.md לפני חשיפה.</div></div>
+
+<div class="c"><h2>מסד נתונים <span class="badge" id="db-b">בודק…</span></h2><div id="db-d" style="color:var(--m)"></div></div>
+
+<div class="c"><h2>אבטחה</h2><div id="auth-d" style="color:var(--m)"></div><div>להפעלת סיסמה: <code>npm run hash-password</code> והדבק את התוצאה ב-<code>APP_PASSWORD_HASH</code>. חובה לפני חשיפה מחוץ ל-localhost.</div></div>
+<pre># .env
+TWELVEDATA_API_KEY=your_key_here
+POLL_SECONDS=120</pre>
+</main>
+<script src="/setup.js"></script>
+</body>
+</html>

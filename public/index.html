@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>EUR/USD AI PRO</title>
+<style>
+:root{--bg:#0c0e0d;--p:#151917;--p2:#1c211e;--l:#2a312d;--t:#e6ebe8;--m:#8a958f;--g:#3ddc84;--r:#ff6b6b;--y:#f2c14e}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--t);font-family:"Heebo","Segoe UI",Arial,sans-serif;font-size:14px;line-height:1.5;padding-top:env(safe-area-inset-top,0px)}
+header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--l);background:var(--p)}
+h1{font-size:18px;margin:0}h1 b{color:var(--g)}h2{font-size:14px;margin:0 0 10px;font-weight:600;color:var(--m)}
+.badge{padding:2px 10px;border-radius:20px;font-size:12px;border:1px solid var(--l);color:var(--m);white-space:nowrap}
+.ok{color:var(--g);border-color:var(--g)}.bad{color:var(--r);border-color:var(--r)}.warn{color:var(--y);border-color:var(--y)}
+a{color:var(--g)}
+#banner{display:none;margin:12px 12px 0;padding:10px 14px;border:1px solid var(--r);border-radius:8px;background:#2a1414}
+main{display:grid;gap:12px;padding:12px;grid-template-columns:repeat(12,1fr);max-width:1400px;margin:auto}
+.c{background:var(--p);border:1px solid var(--l);border-radius:8px;padding:14px;grid-column:span 12}
+@media(min-width:900px){.s8{grid-column:span 8}.s4{grid-column:span 4}.s6{grid-column:span 6}}
+.price{font-size:40px;font-weight:700;color:var(--g);direction:ltr;text-align:right;font-variant-numeric:tabular-nums}
+.price.none{color:var(--m);font-size:20px;font-weight:500}.price.man{color:var(--y)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.note{color:var(--m);font-size:12px;margin-top:6px}
+input[type=number]{background:var(--p2);border:1px solid var(--l);color:var(--t);border-radius:6px;padding:8px;width:110px;direction:ltr;font:inherit}
+input:disabled,button:disabled{opacity:.4;cursor:not-allowed}
+button{background:var(--p2);color:var(--t);border:1px solid var(--l);border-radius:6px;padding:8px 14px;font:inherit;cursor:pointer;transition:background .15s}
+button:hover:not(:disabled){background:var(--l)}button:focus-visible,input:focus-visible{outline:2px solid var(--g);outline-offset:2px}
+button.buy{border-color:var(--g);color:var(--g)}button.sell{border-color:var(--r);color:var(--r)}
+button.pause{border-color:var(--r);background:#3a1818;color:var(--r);font-weight:700}button.pause.on{background:var(--r);color:#000}
+#tvbox{height:430px;border-radius:6px;overflow:hidden;background:var(--p2);position:relative}#tv{height:100%}
+#tvmsg{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:var(--m);padding:16px}
+.agents{display:grid;gap:8px;grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}
+.a{background:var(--p2);border-radius:6px;padding:10px;border-inline-start:3px solid var(--l)}.a b{display:block}.a small{color:var(--m)}
+.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}.stats div{background:var(--p2);border-radius:6px;padding:8px}
+.stats span{display:block;color:var(--m);font-size:12px}.stats strong{direction:ltr;display:inline-block;font-size:16px}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:right;padding:6px;border-bottom:1px solid var(--l)}th{color:var(--m);font-weight:500}
+.w{overflow-x:auto}.pos{color:var(--g)}.neg{color:var(--r)}
+#notes{max-height:220px;overflow:auto;margin:0;padding:0;list-style:none}#notes li{padding:6px 0;border-bottom:1px solid var(--l)}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+
+.big{font-size:30px;font-weight:700;direction:ltr;text-align:right}.big.BUY{color:var(--g)}.big.SELL{color:var(--r)}.big.WAIT{color:var(--y)}
+ul.l{margin:6px 0;padding-inline-start:18px}ul.l li{margin:2px 0}.mut{color:var(--m)}details summary{cursor:pointer;color:var(--g)}
+.f{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}.f label{font-size:12px;color:var(--m)}.f input,input[type=text],input[type=datetime-local],select{width:100%;background:var(--p2);border:1px solid var(--l);color:var(--t);border-radius:6px;padding:7px;font:inherit}
+.kv{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:6px}.kv div{background:var(--p2);border-radius:6px;padding:6px 8px}.kv span{display:block;color:var(--m);font-size:11px}
+#msg{min-height:1.4em;margin-top:8px}svg.eq{width:100%;height:90px;background:var(--p2);border-radius:6px}
+</style>
+</head>
+<body>
+<header>
+<h1>EUR/USD <b>AI PRO</b></h1>
+<div class="row" aria-live="polite">
+<span class="badge" id="p-srv">שרת: בודק…</span><span class="badge" id="p-md">נתוני שוק: בודק…</span><span class="badge" id="p-fr">טריות: —</span>
+<span class="badge" id="p-tv">TradingView: טוען…</span><span class="badge" id="p-tg">טלגרם: —</span><span class="badge" id="p-db">מסד נתונים: —</span>
+<a href="/setup">הגדרות חיבורים</a> <a href="#" id="logout">יציאה</a>
+</div>
+</header>
+<div id="banner" role="alert"></div>
+<main>
+<section class="c s8">
+<div class="row" style="justify-content:space-between"><h2>מחיר EUR/USD (M5)</h2><span class="badge warn">סימולציה בלבד · אין כסף אמיתי</span></div>
+<div class="price none" id="price">—</div><div class="note" id="psrc"></div>
+<div id="tvbox" style="margin-top:12px"><div id="tv"></div><div id="tvmsg">טוען גרף TradingView…</div></div>
+<div class="note">הגרף של TradingView הוא תצוגה בלבד ואינו מזין את הניתוח. הניתוח מבוסס רק על נרות M5 מספק נתוני השוק, ורק כשהם טריים.</div>
+</section>
+
+<section class="c s4"><h2>מרכז החלטות</h2><div id="dec" class="mut">ממתין לניתוח הראשון…</div>
+<div class="row" style="margin-top:10px"><button class="buy" id="appr" disabled>אשר (סימולציה)</button><button id="rej" disabled>דחה</button><button id="full">ניתוח מלא</button></div><div id="msg" role="status"></div></section>
+
+<section class="c"><h2>שישה סוכנים</h2><div class="agents" id="agents"></div><div id="fullbox" style="display:none;margin-top:10px"></div></section>
+
+<section class="c s6"><h2>סימולציה (Paper Trading)</h2><div class="kv" id="acct"></div><div id="open" style="margin-top:10px"></div>
+<div class="row" style="margin-top:10px"><button class="pause" id="pause">⏸ עצירת חירום</button><button id="reset">איפוס סימולציה</button></div>
+<h2 style="margin-top:14px">ביצועים</h2><div class="stats" id="stats"></div></section>
+
+<section class="c s6"><h2>היסטוריית עסקאות</h2><div class="w"><table><thead><tr><th>#</th><th>כיוון</th><th>כניסה</th><th>יציאה</th><th>סיבה</th><th>R</th><th>רווח/הפסד</th></tr></thead><tbody id="hist"></tbody></table></div></section>
+
+<section class="c s6"><h2>הגדרות סיכון וסימולציה</h2><div class="f" id="setf"></div><div class="row" style="margin-top:8px"><button id="setsave">שמור הגדרות</button><span class="note" id="setmsg"></span></div><div class="note">שינוי יתרת פתיחה חל רק אחרי איפוס. הספק אינו מספק ביד/אסק, לכן הספרד וההחלטה הם הערכות שלך.</div></section>
+
+<section class="c s6"><h2>בדיקה היסטורית (Backtest)</h2>
+<div class="row"><select id="btn" aria-label="מספר נרות"><option value="1500">1,500 נרות (~5 ימים)</option><option value="3000">3,000 נרות (~10 ימים)</option><option value="5000">5,000 נרות (~17 ימים)</option></select><button id="btgo">הרץ על נתוני הספק</button></div>
+<div class="note">מושך נרות היסטוריים (קריאת API אחת), מדמה החלטות נר אחר נר בלי להסתכל קדימה, עם ספרד, החלקה ועמלה.</div><div id="btres"></div></section>
+
+<section class="c s6"><h2>לוח אירועים כלכלי (ידני)</h2>
+<div class="note" style="margin:0 0 8px">אין מקור חדשות אוטומטי. הזן אירועים חשובים (NFP, ריבית ECB/Fed, CPI). בלי לוח מעודכן, סוכן החדשות מדווח "לא זמין" וציון הביטחון מוגבל.</div>
+<div class="f"><div><label for="evt">תאריך ושעה (שעון מקומי)</label><input id="evt" type="datetime-local"></div><div><label for="evn">כותרת</label><input id="evn" type="text" maxlength="100"></div><div><label for="evi">השפעה</label><select id="evi"><option value="high">גבוהה</option><option value="medium">בינונית</option><option value="low">נמוכה</option></select></div></div>
+<div class="row" style="margin-top:8px"><button id="evadd">הוסף אירוע</button><span class="note" id="evmsg"></span></div><div id="evlist" style="margin-top:8px"></div></section>
+
+<section class="c s6"><h2>מרכז התראות</h2><ul id="notes"></ul></section>
+<section class="c"><div class="note">כלי סימולציה ומחקר בלבד. אין כאן ייעוץ השקעות או המלצה לפעולה, ואין חיבור לברוקר או ביצוע כסף אמיתי. ציון הביטחון הוא היוריסטי ואינו הסתברות. תוצאות היסטוריות אינן מבטיחות רווח. נתוני הגרף של TradingView ונתוני Twelve Data כפופים לתנאי השימוש שלהם ואין להפיץ אותם.</div></section>
+</main>
+<script src="/app.js"></script>
+</body>
+</html>
