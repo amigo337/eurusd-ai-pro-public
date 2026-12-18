@@ -16,6 +16,7 @@ const { netReason } = require('./lib/net');
 const { TF, isTf } = require('./lib/timeframes');
 const { snapshot } = require('./lib/indicators');
 const validation = require('./lib/validation');
+const diagnostics = require('./lib/diagnostics');
 
 const PUB = path.join(__dirname, 'public');
 const HTML = 'text/html; charset=utf-8', JS = 'text/javascript; charset=utf-8';
@@ -23,6 +24,7 @@ const STATIC = {
   '/': ['index.html', HTML], '/setup': ['setup.html', HTML],
   '/reliability': ['reliability.html', HTML], '/reliability.js': ['reliability.js', JS], '/app.js': ['app.js', JS], '/setup.js': ['setup.js', JS],
   '/admin': ['admin.html', HTML], '/admin.js': ['admin.js', JS],
+  '/diagnostics': ['diagnostics.html', HTML], '/diagnostics.js': ['diagnostics.js', JS],
 };
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
 
@@ -364,6 +366,7 @@ function createApp(env, opts = {}) {
         database: { ok: (() => { try { db.get('halted'); return true; } catch (_) { return false; } })() }, analysis: { lastDecisionAt: (db.latestDecision() || {}).ts || null, lastCandle: (db.latestDecision() || {}).candleTime || null },
         telegram: { configured: Boolean(tgCfg.token && tgCfg.chatId), lastError: tgState.lastError }, halted: ctl.halted, webhook: Boolean(cfg.webhookSecret), serverTime: new Date(n).toISOString() });
     }
+    if (method === 'GET' && url === '/api/validation/trades') return ok(diagnostics.report(db.get('validation_hist', null)));
     if (method === 'GET' && url === '/api/validation') return ok({ ...validationReport(), forward: { auto: db.get('forward_auto', false) === true, startedAt: db.get('forward_start', null) }, crosscheckConfigured: Boolean(cfg.crossUrl) });
     if (method === 'POST' && url === '/api/validation/crosscheck') {
       if (!cfg.crossUrl) throw httpErr(400, 'ההשוואה למקור עצמאי כבויה (CROSSCHECK_ENABLED=0)'); if (Date.now() - lastCrossReq < 30000) throw httpErr(429, 'המתן 30 שניות בין השוואות');

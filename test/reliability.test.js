@@ -298,3 +298,28 @@ test('hosting: binds loopback locally, 0.0.0.0 on Render/production, honours POR
     const pg = await new Promise((ok, bad) => http.get({ host: '127.0.0.1', port, path: '/', headers: { Host: 'x.onrender.com', 'X-Forwarded-Proto': 'https' } }, (res) => { res.resume(); res.on('end', () => ok(res.statusCode)); }).on('error', bad)); assert.equal(pg, 200, 'dashboard opens immediately, no redirect');
   } finally { await r.stop(); }
 });
+
+test('trade diagnostics endpoint: read-only, public GET, serves exactly the trades of the stored historical validation (not re-simulated, not invented)', async () => {
+  const p = await provider(), { app, port } = await bootApp(p, { PUBLIC_DEMO: '1' });
+  try {
+    assert.equal((await call(port, 'GET', '/api/validation/trades')).json.available, false, 'nothing before a validation run');
+    assert.equal((await call(port, 'POST', '/api/validation/trades', {})).status, 404, 'no write route exists');
+    await app.pollOnce(); app.cfg.demo = false; // run the real handler as the owner would; the guard itself is covered elsewhere
+    const run = await call(port, 'POST', '/api/validation/run', { candles: 5000 }); assert.equal(run.status, 200, run.body.slice(0, 200)); app.cfg.demo = true;
+    const before = JSON.stringify(app.db.get('validation_hist')), kvBefore = JSON.stringify([app.db.get('settings', null), app.db.get('halted', null), app.db.get('forward_auto', null)]);
+    const r = await call(port, 'GET', '/api/validation/trades'), j = r.json; assert.equal(r.status, 200); assert.equal(j.available, true); assert.equal(j.readOnly, true);
+    // independent expectation from the SAME candles the mock provider served (closed candles only)
+    const E = 1500, all = series(1800, { seed: 3, drift: 0.000002, t0: Date.UTC(2026, 0, 13, 0, 0) - 1500 * 300000 }).slice(0, E), sp = V.splitRun(all, {});
+    for (const [name, key, from] of [['in', 'inSample', 0], ['oos', 'outOfSample', sp.cutIndex - 60]]) {
+      const exp = bt.run(name === 'in' ? all.slice(0, sp.cutIndex) : all.slice(from)).trades, got = j[key].trades;
+      assert.equal(got.length, exp.length, name + ' trade count'); assert.equal(j[key].reconciliation.ok, true, name + ' reconciles with the backtest statistics');
+      assert.deepStrictEqual(got.map((t) => [t.entryTime, t.side, t.entryFill, t.exitFill, t.netPnl]), exp.map((t) => [t.entryT, t.side, t.entry, t.exit, t.pnl]), name + ' rows equal the backtester trades');
+    }
+    assert.ok(j.inSample.trades.length + j.outOfSample.trades.length > 0, 'the series produced trades to inspect');
+    const hb = (await call(port, 'GET', '/api/validation')).json.historical; assert.equal(j.inSample.summary.total.trades, hb.inSample.trades); assert.equal(j.outOfSample.summary.total.trades, hb.outOfSample.trades);
+    assert.equal(JSON.stringify(app.db.get('validation_hist')), before, 'GET changed nothing'); assert.equal(JSON.stringify([app.db.get('settings', null), app.db.get('halted', null), app.db.get('forward_auto', null)]), kvBefore);
+    assert.ok(!r.body.includes('KEY123456'), 'no secret in the response');
+    const h = app.db.get('validation_hist'); for (const k of ['inSample', 'outOfSample']) h.split[k].trades = h.split[k].trades.map(({ detail, ...t }) => t); app.db.set('validation_hist', h);
+    assert.equal((await call(port, 'GET', '/api/validation/trades')).json.reason, 'old', 'results stored before this feature are reported honestly, never reconstructed');
+  } finally { await app.stop(); p.close(); }
+});

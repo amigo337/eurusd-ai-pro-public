@@ -12,7 +12,7 @@ main{max-width:1200px;margin:auto;padding:12px;display:grid;gap:12px}.c{backgrou
 .kv{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:6px}.kv div{background:var(--p2);border-radius:6px;padding:6px 8px}.kv span{display:block;color:var(--m);font-size:11px}
 button{background:var(--p2);color:var(--t);border:1px solid var(--l);border-radius:6px;padding:8px 14px;font:inherit;cursor:pointer}button:hover:not(:disabled){background:var(--l)}button:disabled{opacity:.4}button:focus-visible,a:focus-visible{outline:2px solid var(--g);outline-offset:2px}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}ul{margin:6px 0;padding-inline-start:18px}.neg{color:var(--r)}.pos{color:var(--g)}svg{width:100%;height:80px;background:var(--p2);border-radius:6px}</style></head>
-<body><header><h1>EUR/USD <b>AI PRO</b> · לוח אמינות ואימות</h1><div class="row"><a href="/">לוח הבקרה</a> <a href="/setup">הגדרות</a></div></header>
+<body><header><h1>EUR/USD <b>AI PRO</b> · לוח אמינות ואימות</h1><div class="row"><a href="/">לוח הבקרה</a> <a href="/setup">הגדרות</a> <a href="/diagnostics">אבחון עסקאות</a></div></header>
 <main>
 <section class="c" id="ov"><div class="mut">טוען…</div></section>
 <section class="c"><h2>פעולות</h2><div class="row"><button id="rv">הרץ אימות היסטורי (קריאת API אחת)</button><select id="rvn" aria-label="נרות" style="background:var(--p2);color:var(--t);border:1px solid var(--l);border-radius:6px;padding:8px"><option value="5000">5,000 נרות</option><option value="3000">3,000 נרות</option><option value="1500">1,500 נרות</option></select><button id="cc">השווה למקור עצמאי</button><button id="fw"></button><button id="rf">רענן</button></div><div id="msg" role="status" class="d"></div>
