@@ -1,7 +1,7 @@
 const $=id=>document.getElementById(id),PIP=1e-4;
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 async function api(url,body){const o=body===undefined?{cache:'no-store'}:{method:'POST',headers:{'Content-Type':'application/json','X-Requested-With':'eurusd-ui'},body:JSON.stringify(body)};
- const r=await fetch(url,o);if(r.status===401){location.href='/login';throw new Error('401')}let j={};try{j=await r.json()}catch(e){}return{ok:r.ok,status:r.status,j}}
+ const r=await fetch(url,o);let j={};try{j=await r.json()}catch(e){}return{ok:r.ok,status:r.status,j}}
 const pill=(id,t,c)=>{const e=$(id);e.textContent=t;e.className='badge '+(c||'')};
 const f5=x=>Number(x).toFixed(5),usd=x=>(x>=0?'+':'')+Number(x).toFixed(2)+'$';
 const LBL={spreadPips:'ספרד מוערך (פיפס)',slipPips:'החלקה מוערכת (פיפס)',riskPct:'סיכון לעסקה (%)',dailyLossPct:'הפסד יומי מקס׳ (%)',minRR:'יחס סיכוי/סיכון מינ׳',minStopPips:'סטופ מינ׳ (פיפס)',maxStopPips:'סטופ מקס׳ (פיפס)',commissionPerLot:'עמלה ללוט ($)',startBalance:'יתרת פתיחה ($)'};
@@ -60,7 +60,7 @@ function renderStatus(){if(!ST)return;const t=ST.telegram;pill('p-tg','טלגר�
 
 /* ---------- actions ---------- */
 const msg=(t,bad)=>{$('msg').innerHTML='<span class="'+(bad?'neg':'pos')+'">'+esc(t)+'</span>'};
-async function act(url,body,okText){try{const r=await api(url,body);msg(r.ok?(okText||'בוצע'):(r.j.error||'נכשל'),!r.ok);await pullAll()}catch(e){if(e.message!=='401')msg('שגיאת תקשורת',true)}}
+async function act(url,body,okText){try{const r=await api(url,body);msg(r.ok?(okText||'בוצע'):(r.j.error||'נכשל'),!r.ok);await pullAll()}catch(e){msg('שגיאת תקשורת',true)}}
 $('appr').onclick=()=>D&&D.decision&&act('/api/decision/approve',{id:D.decision.id},'העסקה אושרה ונפתחה בסימולציה');
 $('rej').onclick=()=>D&&D.decision&&act('/api/decision/reject',{id:D.decision.id},'ההצעה נדחתה');
 $('full').onclick=()=>{fullOpen=!fullOpen;renderDecision()};
@@ -77,7 +77,7 @@ function renderBt(r,err){if(!r){$('btres').innerHTML='<div class="neg">'+esc(err
 
 /* ---------- polling ---------- */
 async function pullAll(){
- try{const r=await api('/api/market');M=r.j;pill('p-srv','שרת: מחובר','ok')}catch(e){if(e.message==='401')return;M=null;pill('p-srv','שרת: לא זמין','bad')}
+ try{const r=await api('/api/market');M=r.j;pill('p-srv','שרת: מחובר','ok')}catch(e){M=null;pill('p-srv','שרת: לא זמין','bad')}
  renderMarket();
  try{const [d,s,n]=await Promise.all([api('/api/decision'),api('/api/sim'),api('/api/notifications')]);D=d.j;SIM=s.j;renderDecision();renderSim();renderInd();renderNotes(n.j.notifications||[])}catch(e){}
 }
@@ -90,7 +90,6 @@ function tvState(ok,m){pill('p-tv','TradingView: '+(ok?'נטען':'שגיאה'),
 (function(){const s=document.createElement('script');s.src='https://s3.tradingview.com/tv.js';
  s.onload=()=>{try{new TradingView.widget({autosize:true,symbol:'FX:EURUSD',interval:'5',timezone:'Etc/UTC',theme:'dark',style:'1',locale:'he',toolbar_bg:'#151917',enable_publishing:false,allow_symbol_change:false,container_id:'tv'});let n=0;const iv=setInterval(()=>{if($('tv').querySelector('iframe')){clearInterval(iv);tvState(true)}else if(++n>30){clearInterval(iv);tvState(false,'לא נוצר אלמנט גרף תוך 15 שניות')}},500)}catch(e){tvState(false,e.message)}};
  s.onerror=()=>tvState(false,'הסקריפט נחסם או שאין חיבור לאינטרנט');document.head.appendChild(s)})();
-$('logout').onclick=async e=>{e.preventDefault();try{await api('/api/logout',{})}catch(x){}location.href='/login'};
 
 /* ---------- timeframes, indicators, sentiment, health ---------- */
 const TFS=['M1','M5','M15','M30','H1','H4','D1'],TVI={M1:'1',M5:'5',M15:'15',M30:'30',H1:'60',H4:'240',D1:'D'};

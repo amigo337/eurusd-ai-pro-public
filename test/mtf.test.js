@@ -3,7 +3,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const http = require('http'), fs = require('fs');
-const { createApp, hashPassword } = require('../server.js');
+const { createApp } = require('../server.js');
 const ind = require('../lib/indicators');
 const bt = require('../lib/backtest');
 const { TF } = require('../lib/timeframes');
@@ -49,9 +49,9 @@ test('candles: validation (no injection into provider URL), caching saves quota,
   const nk = await boot(m, { TWELVEDATA_API_KEY: '' }); try { assert.equal((await raw(nk.port, '/api/candles?tf=M5')).status, 503); } finally { await nk.app.stop(); m.srv.closeAllConnections?.(); m.srv.close(); }
 });
 
-test('candles + health require login', async () => {
-  const m = await mock(), { app, port } = await boot(m, { APP_PASSWORD_HASH: hashPassword('a long test password') });
-  try { for (const p of ['/api/candles?tf=M5', '/api/health']) assert.equal((await raw(port, p)).status, 401, p); } finally { await app.stop(); m.srv.closeAllConnections?.(); m.srv.close(); }
+test('candles + health are publicly readable (no login) and never carry secrets', async () => {
+  const m = await mock(), { app, port } = await boot(m, { PUBLIC_DEMO: '1' });
+  try { for (const p of ['/api/candles?tf=M5', '/api/health']) { const r = await raw(port, p); assert.notEqual(r.status, 401, p); assert.notEqual(r.status, 302, p); assert.ok(!JSON.stringify(r).includes('apikey'), p); } } finally { await app.stop(); m.srv.closeAllConnections?.(); m.srv.close(); }
 });
 
 test('health: reports components truthfully', async () => {

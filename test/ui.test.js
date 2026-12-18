@@ -29,6 +29,6 @@ test('ui: renders without errors and escapes hostile provider/calendar text', as
     assert.match(els.notes.innerHTML, /&lt;img/); assert.ok(!els.notes.innerHTML.includes('<img')); assert.match(els.evlist.innerHTML, /&lt;img/); assert.ok(!els.evlist.innerHTML.includes('<img'));
     for (const [id, e] of Object.entries(els)) { assert.ok(!/<img/i.test(e.innerHTML), 'no raw hostile tag in #' + id); const t = e.innerHTML.replace(/&lt;img[^&]*&gt;/g, ''); assert.ok(!/onerror/i.test(t), 'no onerror outside escaped text in #' + id); }
     assert.equal(els.price.textContent, 'אין מחיר שמיש'); assert.equal(els.appr.disabled, true, 'cannot approve without data');
-    assert.equal(sb.location.href, '', 'not redirected to login (auth off in local mode)');
+    assert.equal(sb.location.href, '', 'never navigates away (there is no login page)');
   } finally { await app.stop(); up.closeAllConnections?.(); up.close(); }
 });

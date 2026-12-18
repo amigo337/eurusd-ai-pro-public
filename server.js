@@ -20,10 +20,9 @@ const validation = require('./lib/validation');
 const PUB = path.join(__dirname, 'public');
 const HTML = 'text/html; charset=utf-8', JS = 'text/javascript; charset=utf-8';
 const STATIC = {
-  '/': ['index.html', HTML], '/setup': ['setup.html', HTML], '/login': ['login.html', HTML],
-  '/reliability': ['reliability.html', HTML], '/reliability.js': ['reliability.js', JS], '/app.js': ['app.js', JS], '/setup.js': ['setup.js', JS], '/login.js': ['login.js', JS],
+  '/': ['index.html', HTML], '/setup': ['setup.html', HTML],
+  '/reliability': ['reliability.html', HTML], '/reliability.js': ['reliability.js', JS], '/app.js': ['app.js', JS], '/setup.js': ['setup.js', JS],
 };
-const PUBLIC_PATHS = new Set(['/login', '/login.js']);
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
 
 function loadDotEnv() {
@@ -35,21 +34,6 @@ function loadDotEnv() {
       if (m && !(m[1] in process.env)) process.env[m[1]] = m[2].replace(/^["']|["']$/g, '');
     }
   } catch (_) { /* no .env: setup page explains */ }
-}
-
-function hashPassword(pw) {
-  const salt = crypto.randomBytes(16), N = 16384;
-  const h = crypto.scryptSync(pw, salt, 64, { N });
-  return `scrypt$${N}$${salt.toString('base64')}$${h.toString('base64')}`;
-}
-function verifyPassword(pw, stored) {
-  try {
-    const [alg, n, s, h] = String(stored).split('$');
-    if (alg !== 'scrypt') return false;
-    const want = Buffer.from(h, 'base64');
-    const got = crypto.scryptSync(pw, Buffer.from(s, 'base64'), want.length, { N: Number(n) });
-    return want.length === got.length && crypto.timingSafeEqual(want, got);
-  } catch (_) { return false; }
 }
 
 function httpErr(status, msg) { const e = new Error(msg || String(status)); e.status = status; return e; }
@@ -66,7 +50,6 @@ function createApp(env, opts = {}) {
     host: env.HOST || (env.RENDER === 'true' || env.NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1'),
     port: env.PORT === '0' ? 0 : Number(env.PORT) || 3000,
     telegram: Boolean(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID),
-    hash: (env.APP_PASSWORD_HASH || '').trim(),
     requireHttps: env.REQUIRE_HTTPS ? env.REQUIRE_HTTPS === '1' : env.RENDER === 'true',
     trustProxy: env.TRUST_PROXY ? env.TRUST_PROXY === '1' : env.RENDER === 'true',
     cspReportOnly: env.CSP_REPORT_ONLY === '1',
@@ -80,7 +63,8 @@ function createApp(env, opts = {}) {
   if (cfg.webhookSecret && cfg.webhookSecret.length < 24) throw new Error('TRADINGVIEW_WEBHOOK_SECRET קצר מדי (מינימום 24 תווים אקראיים)');
   const tgCfg = telegram.config(env);
   // --- startup safety checks (fail closed) ---
-  if (!LOOPBACK.has(cfg.host) && !cfg.hash) throw new Error('סירוב להפעלה: HOST אינו מקומי ואין APP_PASSWORD_HASH. הרץ npm run hash-password');
+  // Public demo guard: ON by default whenever the server is reachable beyond this machine. No login exists.
+  cfg.demo = env.PUBLIC_DEMO ? env.PUBLIC_DEMO === '1' : !LOOPBACK.has(cfg.host);
   const bu = new URL(cfg.base);
   if (bu.protocol !== 'https:' && !(bu.protocol === 'http:' && LOOPBACK.has(bu.hostname))) throw new Error('TWELVEDATA_BASE_URL חייב להיות https (או localhost לבדיקות)');
   const allowedHosts = new Set([...LOOPBACK, ...[env.ALLOWED_HOSTS, env.RENDER_EXTERNAL_HOSTNAME].filter(Boolean).join(',').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean)]);
@@ -100,7 +84,7 @@ function createApp(env, opts = {}) {
   }
   const paper = createPaper(db, getSettings);
   const engine = createEngine({ db, paper, getSettings, notify, isHalted: () => ctl.halted });
-  const tfCache = new Map(), tfLast = new Map(), sessions = new Map(), loginFails = new Map(), reqCounts = new Map(), seenIds = new Set();
+  const tfCache = new Map(), tfLast = new Map(), reqCounts = new Map(), seenIds = new Set();
   let timer = null, stopped = false, lastCrossReq = 0, lastTest = 0, lastTgTest = 0, lastBt = 0, auditBytes = 0;
 
   const scrub = (s) => {
@@ -232,14 +216,8 @@ function createApp(env, opts = {}) {
       req.on('error', () => bad(httpErr(400, 'Read error')));
     });
   }
-  const cookieOf = (req, name) => { for (const p of String(req.headers.cookie || '').split(';')) { const [k, ...v] = p.trim().split('='); if (k === name) return v.join('='); } return null; };
-  function authed(req) {
-    if (!cfg.hash) return true;
-    const sid = cookieOf(req, 'sid'), s = sid && sessions.get(sid);
-    if (!s) return false;
-    if (Date.now() > s.exp) { sessions.delete(sid); return false; }
-    return true;
-  }
+  // Public demo: endpoints that change shared state or spend provider/Telegram quota are locked (HTTP 403).
+  const DEMO_LOCKED = new Set(['/api/sim/reset', '/api/settings', '/api/halt', '/api/events', '/api/events/delete', '/api/forward', '/api/validation/run', '/api/test/telegram', '/api/test/marketdata']);
 
   // ---------------- audit log of simulated actions ----------------
   function auditWrite(rec) {
@@ -288,37 +266,16 @@ function createApp(env, opts = {}) {
       if (o && o !== `${isHttps(req) ? 'https' : 'http'}://${req.headers.host}`) return send(res, 403, { error: 'CSRF: מקור לא תואם' });
     }
 
-    if (method === 'POST' && url === '/api/login') {
-      if (!cfg.hash) return send(res, 200, { ok: true, auth: false });
-      const f = loginFails.get(ip);
-      if (f && f.n >= 5 && Date.now() < f.reset) return send(res, 429, { error: 'יותר מדי ניסיונות. נסה שוב בעוד כמה דקות.' }, { 'Retry-After': '900' });
-      const b = await readBody(req);
-      const pw = typeof b.password === 'string' && b.password.length <= 200 ? b.password : '';
-      if (pw && verifyPassword(pw, cfg.hash)) {
-        loginFails.delete(ip);
-        const sid = crypto.randomBytes(32).toString('hex');
-        sessions.set(sid, { exp: Date.now() + 8 * 3600e3 });
-        return send(res, 200, { ok: true }, { 'Set-Cookie': `sid=${sid}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800${isHttps(req) ? '; Secure' : ''}` });
-      }
-      const cur = loginFails.get(ip);
-      if (!cur || Date.now() > cur.reset) loginFails.set(ip, { n: 1, reset: Date.now() + 900e3 }); else cur.n += 1;
-      return send(res, 401, { error: 'סיסמה שגויה' });
-    }
-    if (method === 'POST' && url === '/api/logout') {
-      const sid = cookieOf(req, 'sid'); if (sid) sessions.delete(sid);
-      return send(res, 200, { ok: true }, { 'Set-Cookie': 'sid=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0' });
-    }
-
-    if (!PUBLIC_PATHS.has(url) && !authed(req)) {
-      if (url.startsWith('/api/')) return send(res, 401, { error: 'נדרשת התחברות' });
-      res.writeHead(302, { Location: '/login' }); return res.end();
+    if (cfg.demo && method === 'POST' && DEMO_LOCKED.has(url)) {
+      auditWrite({ event: 'demo_locked', url, ip });
+      return send(res, 403, { error: 'מושבת בדמו הציבורי', demo: true });
     }
 
     if (method === 'GET' && url === '/api/market') { const v = view(); return send(res, v.usable ? 200 : 503, v); }
     if (method === 'GET' && url === '/api/status') {
       const v = view();
       return send(res, 200, {
-        auth: { enabled: Boolean(cfg.hash), httpsRequired: cfg.requireHttps },
+        demo: cfg.demo, httpsRequired: cfg.requireHttps,
         marketData: { provider: 'Twelve Data', configured: Boolean(cfg.key), envVar: 'TWELVEDATA_API_KEY', status: v.status, error: v.error, lastOkAt: v.lastOkAt, lastAttemptAt: v.lastAttemptAt, latencyMs: v.latencyMs, pollSeconds: cfg.poll },
         tradingview: { needsKey: false, note: 'הגרף נטען בדפדפן מ-TradingView. הוא אינו מעביר נתונים לשרת.' },
         telegram: { configured: Boolean(tgCfg.token && tgCfg.chatId), implemented: true, envVars: ['TELEGRAM_BOT_TOKEN', 'TELEGRAM_CHAT_ID'], lastError: tgState.lastError, lastOkAt: tgState.lastOkAt, events: [...tgCfg.events] },
@@ -458,7 +415,7 @@ function createApp(env, opts = {}) {
     }
   });
   server.requestTimeout = 15000; server.headersTimeout = 10000; server.keepAliveTimeout = 5000;
-  const gc = setInterval(() => { const n = Date.now(); for (const m of [reqCounts, loginFails]) for (const [k, v] of m) if (n > v.reset) m.delete(k); for (const [k, v] of sessions) if (n > v.exp) sessions.delete(k); }, 60000);
+  const gc = setInterval(() => { const n = Date.now(); for (const [k, v] of reqCounts) if (n > v.reset) reqCounts.delete(k); }, 60000);
   gc.unref();
 
   return {
@@ -468,7 +425,7 @@ function createApp(env, opts = {}) {
   };
 }
 
-module.exports = { createApp, hashPassword, verifyPassword };
+module.exports = { createApp };
 
 if (require.main === module) {
   process.on('unhandledRejection', (e) => console.error('unhandledRejection:', e && e.message));
@@ -478,7 +435,7 @@ if (require.main === module) {
   try { app = createApp(process.env); } catch (e) { console.error(e.message); process.exit(1); }
   app.start().then((port) => {
     console.log(`EUR/USD AI PRO: http://${app.cfg.host}:${port}`);
-    if (!app.cfg.hash) console.log('הערה: אימות כבוי (מצב מקומי בלבד). להפעלה: npm run hash-password');
+    console.log(app.cfg.demo ? 'מצב דמו ציבורי: פעיל (בלי התחברות; פעולות כתיבה משותפות נעולות)' : 'מצב מקומי: כל הפעולות פתוחות (HOST מקומי)');
     if (!app.cfg.key) console.log(`חסר מפתח נתוני שוק. פתח http://localhost:${port}/setup`);
   });
 }

@@ -3,7 +3,7 @@
 const { test, before, after } = require('node:test');
 const assert = require('node:assert');
 const http = require('http'), fs = require('fs'), os = require('os'), path = require('path');
-const { createApp, hashPassword } = require('../server.js');
+const { createApp } = require('../server.js');
 const { decide, DEFAULTS } = require('../lib/analysis');
 
 const rng = (seed) => { let s = seed >>> 0; return () => (s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 2 ** 32; };
@@ -129,15 +129,15 @@ test('telegram: test endpoint, only configured event types are sent, failures su
   } finally { tgs.closeAllConnections?.(); tgs.close(); }
 });
 
-test('webhook: disabled by default; with secret every invalid case is rejected; valid never executes; no cookie needed', async () => {
+test('webhook: disabled by default; with secret every invalid case is rejected; valid never executes; no cookie or login needed', async () => {
   const off = await boot(); try { assert.equal((await post(off.port, '/webhooks/tradingview', {})).status, 404); } finally { await off.app.stop(); }
   assert.throws(() => createApp({ CROSSCHECK_ENABLED: '0', DB_PATH: ':memory:', TRADINGVIEW_WEBHOOK_SECRET: 'short' }), /קצר/);
-  const SEC = 'x'.repeat(10) + 'SeCrEt-Webhook-123456789'; const { app, port } = await boot({ TRADINGVIEW_WEBHOOK_SECRET: SEC, APP_PASSWORD_HASH: hashPassword('a long test password') });
+  const SEC = 'x'.repeat(10) + 'SeCrEt-Webhook-123456789'; const { app, port } = await boot({ TRADINGVIEW_WEBHOOK_SECRET: SEC, PUBLIC_DEMO: '1' });
   const body = (o) => JSON.stringify({ secret: SEC, symbol: 'EURUSD', tf: '5', side: 'BUY', price: 1.1, sl: 1.099, tp: 1.102, time: new Date().toISOString(), ...o });
   const wh = (b, h = { 'Content-Type': 'application/json' }) => raw(port, { method: 'POST', path: '/webhooks/tradingview', headers: h, body: b });
   try {
-    assert.equal((await get(port, '/api/status')).status, 401, 'rest of app still needs login');
-    assert.equal((await wh(body({ secret: 'wrong' }))).status, 401); assert.equal(app.db.webhooks().length, 0, 'unauthenticated junk is not stored');
+    assert.equal((await get(port, '/api/status')).status, 200, 'no login anywhere');
+    assert.equal((await wh(body({ secret: 'wrong' }))).status, 401); assert.equal(app.db.webhooks().length, 0, 'junk without the secret is not stored');
     for (const [o, why] of [[{ symbol: 'GBPUSD' }, 'symbol'], [{ tf: '15' }, 'tf'], [{ side: 'HOLD' }, 'side'], [{ price: 'x' }, 'num'], [{ sl: 1.105 }, 'levels'], [{ price: 5 }, 'range'], [{ time: new Date(Date.now() - 600000).toISOString() }, 'stale'], [{ time: undefined }, 'notime']]) assert.equal((await wh(body(o))).status, 422, why);
     const ok = await wh(body({}), { 'Content-Type': 'text/plain' }); assert.equal(ok.status, 200); assert.equal(ok.json.executed, false);
     const t = new Date().toISOString(); assert.equal((await wh(body({ time: t, price: 1.1005, sl: 1.0995, tp: 1.1025 }))).status, 200); assert.equal((await wh(body({ time: t, price: 1.1005, sl: 1.0995, tp: 1.1025 }))).status, 409, 'replay refused');

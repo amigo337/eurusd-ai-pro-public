@@ -1,6 +1,6 @@
 const $=id=>document.getElementById(id),esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LBL={PASSED:'PASSED',FAILED:'FAILED',INSUFFICIENT_DATA:'INSUFFICIENT DATA',NOT_TESTED:'NOT TESTED'};
-async function api(u,b){const r=await fetch(u,b===undefined?{cache:'no-store'}:{method:'POST',headers:{'Content-Type':'application/json','X-Requested-With':'eurusd-ui'},body:JSON.stringify(b)});if(r.status===401){location.href='/login';throw new Error('401')}let j={};try{j=await r.json()}catch(e){}return{ok:r.ok,j}}
+async function api(u,b){const r=await fetch(u,b===undefined?{cache:'no-store'}:{method:'POST',headers:{'Content-Type':'application/json','X-Requested-With':'eurusd-ui'},body:JSON.stringify(b)});let j={};try{j=await r.json()}catch(e){}return{ok:r.ok,j}}
 const pct=x=>x==null?'—':(x*100).toFixed(0)+'%',f2=x=>x==null?'—':Number(x).toFixed(2);
 function sample(name,m,extra){if(!m)return`<div class="k NOT_TESTED"><b class="t">${esc(name)}</b><span class="mut">אין נתונים</span></div>`;
  return`<div class="k"><b class="t">${esc(name)}</b><div class="kv"><div><span>עסקאות</span>${esc(m.trades)}</div><div><span>אחוז הצלחה</span>${esc(pct(m.winRate))}</div><div><span>פרופיט פקטור</span>${esc(f2(m.profitFactor))}</div><div><span>ירידה מקסימלית</span>${esc(f2(m.maxDrawdownPct))}%</div><div><span>תשואה כוללת</span>${esc(f2(m.totalReturnPct))}%</div><div><span>תוחלת</span>${esc(f2(m.expectancy))}$</div></div>${extra?'<div class="d">'+esc(extra)+'</div>':''}</div>`}

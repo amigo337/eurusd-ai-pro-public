@@ -7,10 +7,8 @@ const http = require('http');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { createApp, hashPassword } = require('../server.js');
+const { createApp } = require('../server.js');
 
-const PW = 'correct horse battery staple';
-const HASH = hashPassword(PW);
 const H = { 'X-Requested-With': 'eurusd-ui', 'Content-Type': 'application/json' };
 let upMode = 'echo', upPort, up;
 
@@ -39,58 +37,72 @@ const raw = (port, { method = 'GET', path: p = '/', headers = {}, body } = {}) =
   r.on('error', bad); if (body) r.write(body); r.end();
 });
 const J = (port, p, body, headers = {}) => raw(port, { method: 'POST', path: p, headers: { ...H, ...headers }, body: typeof body === 'string' ? body : JSON.stringify(body) });
-async function login(port, extra = {}) {
-  const r = await J(port, '/api/login', { password: PW }, extra);
-  const c = (r.headers['set-cookie'] || [])[0]; return { r, cookie: c ? c.split(';')[0] : null };
-}
+// ---------- no login: public access + demo write-lock ----------
+const LOCKED = [['/api/halt', { halted: true }], ['/api/settings', { minStopPips: 3 }], ['/api/events', { ts: new Date(Date.now() + 3600e3).toISOString(), title: 'x', impact: 'high' }], ['/api/events/delete', { id: 1 }], ['/api/sim/reset', { confirm: true }], ['/api/forward', { enabled: true }], ['/api/validation/run', { candles: 1000 }], ['/api/test/telegram', {}], ['/api/test/marketdata', {}]];
 
-// ---------- authentication & authorization ----------
-test('auth: every page/API except login is blocked without a session', async () => {
-  const { app, port } = await boot({ APP_PASSWORD_HASH: HASH });
+test('public: no login system exists; pages and read APIs open without credentials; login routes are gone', async () => {
+  const { app, port } = await boot({ PUBLIC_DEMO: '1' });
   try {
-    for (const p of ['/api/market', '/api/status']) assert.equal((await raw(port, { path: p })).status, 401, p);
-    for (const p of ['/', '/setup', '/app.js', '/setup.js']) { const r = await raw(port, { path: p }); assert.equal(r.status, 302, p); assert.equal(r.headers.location, '/login'); }
-    for (const p of ['/api/halt', '/api/test/marketdata', '/api/test/telegram', '/api/decision/approve', '/api/decision/reject', '/api/sim/close', '/api/sim/reset', '/api/settings', '/api/events', '/api/events/delete', '/api/backtest']) assert.equal((await J(port, p, {})).status, 401, p);
-    for (const p of ['/api/decision', '/api/decisions', '/api/sim', '/api/settings', '/api/notifications', '/api/events', '/api/backtest']) assert.equal((await raw(port, { path: p })).status, 401, p);
-    assert.equal((await raw(port, { path: '/login' })).status, 200);
-    assert.equal((await raw(port, { path: '/login.js' })).status, 200);
-    assert.equal((await raw(port, { path: '/api/market', headers: { Cookie: 'sid=' + 'a'.repeat(64) } })).status, 401, 'forged sid');
+    for (const p of ['/', '/setup', '/reliability', '/app.js', '/setup.js', '/reliability.js', '/healthz']) assert.equal((await raw(port, { path: p })).status, 200, p);
+    for (const p of ['/api/market', '/api/status', '/api/candles?tf=M5', '/api/decision', '/api/decisions', '/api/sim', '/api/settings', '/api/notifications', '/api/events', '/api/backtest', '/api/validation', '/api/health']) { const st = (await raw(port, { path: p })).status; assert.ok(st === 200 || (['/api/market', '/api/candles?tf=M5'].includes(p) && st === 503), p + ' -> ' + st); }
+    for (const p of ['/login', '/login.js']) assert.equal((await raw(port, { path: p })).status, 404, p);
+    for (const p of ['/api/login', '/api/logout']) assert.equal((await J(port, p, { password: 'x' })).status, 404, p);
+    const html = (await raw(port, { path: '/' })).body; assert.doesNotMatch(html, /logout|login|התחברות|id="logout"/i);
+    assert.equal((await raw(port, { path: '/api/status' })).headers['set-cookie'], undefined, 'no session cookie is ever issued');
+    for (const f of ['login.html', 'login.js']) assert.equal(fs.existsSync(path.join(__dirname, '..', 'public', f)), false, f);
+    assert.equal(fs.existsSync(path.join(__dirname, '..', 'hash-password.js')), false);
   } finally { await app.stop(); }
 });
 
-test('auth: login ok -> cookie HttpOnly+SameSite=Strict; session works; logout invalidates', async () => {
-  const { app, port } = await boot({ APP_PASSWORD_HASH: HASH });
+test('demo guard: every shared-state endpoint is 403 for public visitors and changes nothing', async () => {
+  const { app, port, dir } = await boot({ PUBLIC_DEMO: '1' });
   try {
-    const { r, cookie } = await login(port);
-    assert.equal(r.status, 200); assert.match(r.headers['set-cookie'][0], /HttpOnly/); assert.match(r.headers['set-cookie'][0], /SameSite=Strict/);
-    assert.doesNotMatch(r.headers['set-cookie'][0], /Secure/, 'no Secure on plain http');
-    assert.equal((await raw(port, { path: '/api/status', headers: { Cookie: cookie } })).status, 200);
-    assert.equal((await J(port, '/api/logout', {}, { Cookie: cookie })).status, 200);
-    assert.equal((await raw(port, { path: '/api/status', headers: { Cookie: cookie } })).status, 401);
+    assert.equal(app.cfg.demo, true); assert.equal(JSON.parse((await raw(port, { path: '/api/status' })).body).demo, true);
+    const before = JSON.stringify([app.view().halted, (await raw(port, { path: '/api/settings' })).body, (await raw(port, { path: '/api/events' })).body, (await raw(port, { path: '/api/sim' })).body]);
+    for (const [p, b] of LOCKED) { const r = await J(port, p, b); assert.equal(r.status, 403, p); assert.equal(JSON.parse(r.body).demo, true, p); assert.match(JSON.parse(r.body).error, /דמו/); }
+    const after = JSON.stringify([app.view().halted, (await raw(port, { path: '/api/settings' })).body, (await raw(port, { path: '/api/events' })).body, (await raw(port, { path: '/api/sim' })).body]);
+    assert.equal(after, before, 'state untouched');
+    assert.equal(app.db.get('forward_auto', false), false, 'forward test not enabled');
+    // the guard sits behind CSRF: a request without the header is still refused first
+    assert.equal((await raw(port, { method: 'POST', path: '/api/sim/reset', headers: { 'Content-Type': 'application/json' }, body: '{"confirm":true}' })).status, 403);
+    // normal demo actions stay open
+    assert.equal((await J(port, '/api/sim/close', {})).status !== 403 || false, true, 'paper close is not demo-locked (409 = nothing open)');
+    for (const p of ['/api/decision/approve', '/api/decision/reject']) assert.notEqual(JSON.parse(JSON.stringify({ s: (await J(port, p, {})).status })).s, 403, p + ' not demo-locked');
+    assert.notEqual((await J(port, '/api/backtest', { candles: 50 })).status, 403, 'backtest stays available (validated + rate-limited)');
   } finally { await app.stop(); }
 });
 
-test('auth: Secure cookie + HSTS behind https proxy; HTTPS enforced when required', async () => {
-  const { app, port } = await boot({ APP_PASSWORD_HASH: HASH, TRUST_PROXY: '1', REQUIRE_HTTPS: '1' });
-  try {
-    assert.equal((await raw(port, { path: '/login' })).status, 403, 'plain http refused');
-    const r = await J(port, '/api/login', { password: PW }, { 'X-Forwarded-Proto': 'https', Origin: `https://127.0.0.1:${port}`, Host: `127.0.0.1:${port}` });
-    assert.equal(r.status, 200); assert.match(r.headers['set-cookie'][0], /Secure/); assert.match(r.headers['strict-transport-security'], /max-age/);
-  } finally { await app.stop(); }
+test('demo guard: off on localhost by default (full local control), on for public bind, explicit override wins', async () => {
+  const local = await boot();
+  try { assert.equal(local.app.cfg.demo, false); assert.equal((await J(local.port, '/api/halt', { halted: false })).status, 200); assert.equal((await J(local.port, '/api/sim/reset', { confirm: true })).status, 200); } finally { await local.app.stop(); }
+  const base = { CROSSCHECK_ENABLED: '0', DB_PATH: ':memory:', PORT: '0' };
+  assert.equal(createApp({ ...base, HOST: '0.0.0.0' }).cfg.demo, true, 'public bind => demo by default, and no password hash is required');
+  assert.equal(createApp({ ...base, RENDER: 'true' }).cfg.demo, true);
+  assert.equal(createApp({ ...base, HOST: '0.0.0.0', PUBLIC_DEMO: '0' }).cfg.demo, false, 'explicit override');
+  assert.equal(createApp({ ...base, PUBLIC_DEMO: '1' }).cfg.demo, true);
 });
 
-test('auth: wrong password generic 401; lockout after 5 failures even with right password; odd types do not crash', async () => {
-  const { app, port } = await boot({ APP_PASSWORD_HASH: HASH });
+test('demo guard: status/health/validation responses never expose secrets or env values', async () => {
+  const KEY = 'k'.repeat(8) + 'SECRETKEY1234567890', TG = '123456:TELEGRAMTOKENabcdef', WH = 'w'.repeat(10) + 'WebhookSecret-123456789';
+  const { app, port } = await boot({ PUBLIC_DEMO: '1', TWELVEDATA_API_KEY: KEY, TELEGRAM_BOT_TOKEN: TG, TELEGRAM_CHAT_ID: '99887766', TRADINGVIEW_WEBHOOK_SECRET: WH });
   try {
-    for (const bad of [{ password: 'x' }, { password: ['a'] }, { password: { $ne: 1 } }, { password: 12345 }, { password: 'a'.repeat(300) }]) {
-      const r = await J(port, '/api/login', bad); assert.equal(r.status, 401); assert.ok(!/scrypt|hash/i.test(r.body));
+    for (const p of ['/api/status', '/api/health', '/api/validation', '/api/market', '/api/settings', '/api/sim', '/', '/setup', '/setup.js', '/app.js']) {
+      const b = (await raw(port, { path: p })).body; for (const v of [KEY, TG, WH, '99887766']) assert.ok(!b.includes(v), p + ' leaks a secret');
     }
-    assert.equal((await J(port, '/api/login', { password: PW })).status, 429, 'locked out');
+  } finally { await app.stop(); }
+});
+
+test('https: required mode refuses plain http; HSTS is sent behind a TLS proxy', async () => {
+  const { app, port } = await boot({ TRUST_PROXY: '1', REQUIRE_HTTPS: '1' });
+  try {
+    assert.equal((await raw(port, { path: '/' })).status, 403, 'plain http refused');
+    const r = await raw(port, { path: '/', headers: { 'X-Forwarded-Proto': 'https' } });
+    assert.equal(r.status, 200); assert.match(r.headers['strict-transport-security'], /max-age/);
   } finally { await app.stop(); }
 });
 
 // ---------- CSRF ----------
-test('csrf: POST without custom header or with foreign Origin is rejected (auth disabled mode too)', async () => {
+test('csrf: POST without custom header or with foreign Origin is rejected (also in demo mode)', async () => {
   const { app, port } = await boot();
   try {
     assert.equal((await raw(port, { method: 'POST', path: '/api/halt', headers: { 'Content-Type': 'application/json' }, body: '{"halted":true}' })).status, 403);
@@ -102,9 +114,9 @@ test('csrf: POST without custom header or with foreign Origin is rejected (auth 
 
 // ---------- headers / CORS / methods ----------
 test('headers: security headers on all response types; no CORS; script-src has no unsafe-inline', async () => {
-  const { app, port } = await boot({ APP_PASSWORD_HASH: HASH });
+  const { app, port } = await boot();
   try {
-    for (const p of ['/login', '/nope', '/api/market', '/']) {
+    for (const p of ['/nope', '/api/market', '/']) {
       const r = await raw(port, { path: p }); const h = r.headers;
       assert.match(h['content-security-policy'], /frame-ancestors 'none'/, p); assert.equal(h['x-content-type-options'], 'nosniff'); assert.equal(h['x-frame-options'], 'DENY');
       assert.ok(h['referrer-policy'] && h['permissions-policy'] && h['cross-origin-opener-policy'], p); assert.equal(h['access-control-allow-origin'], undefined);
@@ -116,7 +128,7 @@ test('headers: security headers on all response types; no CORS; script-src has n
   } finally { await app.stop(); }
 });
 
-test('methods: PUT/DELETE/TRACE on API never succeed (auth off mode)', async () => {
+test('methods: PUT/DELETE/TRACE on API never succeed ', async () => {
   const { app, port } = await boot();
   try { for (const m of ['TRACE', 'PUT', 'DELETE', 'PATCH']) assert.equal((await raw(port, { method: m, path: '/api/market' })).status, 404, m); } finally { await app.stop(); }
 });
@@ -163,20 +175,15 @@ test('ssrf/redirect: provider redirect is not followed; unsafe base URLs refuse 
   upMode = 'ok';
 });
 
-test('fail-closed startup: non-local HOST without password hash refuses to start', () => {
-  assert.throws(() => createApp({ CROSSCHECK_ENABLED: '0', DB_PATH: ':memory:', HOST: '0.0.0.0' }), /APP_PASSWORD_HASH/);
-  assert.doesNotThrow(() => createApp({ CROSSCHECK_ENABLED: '0', DB_PATH: ':memory:', HOST: '0.0.0.0', APP_PASSWORD_HASH: HASH }));
-});
-
 // ---------- DoS ----------
-test('rate limit: flood from one client gets 429 with Retry-After; login body capped', async () => {
+test('rate limit: flood from one client gets 429 with Retry-After; oversize body capped', async () => {
   const { app, port } = await boot();
   try {
     let hit = null; for (let i = 0; i < 320 && !hit; i++) { const r = await raw(port, { path: '/api/status' }); if (r.status === 429) hit = r; }
     assert.ok(hit, 'rate limit triggered'); assert.equal(hit.headers['retry-after'], '60');
   } finally { await app.stop(); }
-  const b = await boot({ APP_PASSWORD_HASH: HASH });
-  try { const r = await J(b.port, '/api/login', { password: 'a'.repeat(5000) }); assert.equal(r.status, 413); } finally { await b.app.stop(); }
+  const b = await boot();
+  try { const r = await J(b.port, '/api/halt', { halted: 'a'.repeat(20000) }); assert.equal(r.status, 413); } finally { await b.app.stop(); }
 });
 
 // ---------- static source checks ----------
@@ -184,7 +191,7 @@ test('source: no dangerous sinks in client code, no broker/order code anywhere',
   const root = path.join(__dirname, '..');
   const client = fs.readdirSync(path.join(root, 'public')).filter((f) => f.endsWith('.js')).map((f) => fs.readFileSync(path.join(root, 'public', f), 'utf8')).join('\n');
   for (const bad of [/\beval\s*\(/, /new Function\s*\(/, /document\.write/, /insertAdjacentHTML/, /outerHTML\s*=/, /javascript:/i, /\.html\(/]) assert.doesNotMatch(client, bad, String(bad));
-  const html = ['index.html', 'setup.html', 'login.html'].map((f) => fs.readFileSync(path.join(root, 'public', f), 'utf8')).join('\n');
+  const html = ['index.html', 'setup.html', 'reliability.html'].map((f) => fs.readFileSync(path.join(root, 'public', f), 'utf8')).join('\n');
   assert.doesNotMatch(html, /<script>(?!\s*<)/, 'no inline scripts'); assert.doesNotMatch(html, /\son\w+\s*=/i, 'no inline event handlers');
   const all = client + fs.readFileSync(path.join(root, 'server.js'), 'utf8');
   const libs = fs.readdirSync(path.join(root, 'lib')).map((f) => fs.readFileSync(path.join(root, 'lib', f), 'utf8')).join('\n');

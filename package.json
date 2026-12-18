@@ -8,7 +8,6 @@
   "scripts": {
     "start": "node --disable-warning=ExperimentalWarning server.js",
     "test": "node --disable-warning=ExperimentalWarning --test test/server.test.js test/security.test.js test/core.test.js test/api.test.js test/ui.test.js test/mtf.test.js test/reliability.test.js",
-    "hash-password": "node --disable-warning=ExperimentalWarning hash-password.js",
     "backtest": "node --disable-warning=ExperimentalWarning backtest-cli.js",
     "test:report": "node --disable-warning=ExperimentalWarning scripts/run-tests-report.js",
     "validate": "node --disable-warning=ExperimentalWarning validate-cli.js"

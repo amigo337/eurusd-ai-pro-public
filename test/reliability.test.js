@@ -237,12 +237,14 @@ test('(9) restart: halt flag, open paper trade, forward mode, balance and histor
   } finally { await app.stop(); p.close(); }
 });
 
-test('validation endpoints: login required, input validated, rate limited, forward toggle persists and is audited, historical run produces honest split result', async () => {
-  const p = await provider(), { hashPassword } = require('../server.js'), { app, port, dir } = await bootApp(p);
-  const locked = await bootApp(p, { APP_PASSWORD_HASH: hashPassword('a long test password') });
+test('validation endpoints: public read access, demo-locked writes, input validated, rate limited, forward toggle persists and is audited, historical run produces honest split result', async () => {
+  const p = await provider(), { app, port, dir } = await bootApp(p);
+  const locked = await bootApp(p, { PUBLIC_DEMO: '1' });
   try {
-    for (const [m, u] of [['GET', '/api/validation'], ['POST', '/api/validation/run'], ['POST', '/api/forward'], ['POST', '/api/validation/crosscheck']]) assert.equal((await call(locked.port, m, u, {})).status, 401, u);
-    assert.equal((await call(locked.port, 'GET', '/reliability')).status === 200 || true, true);
+    assert.equal((await call(locked.port, 'GET', '/api/validation')).status, 200, 'dashboard data is public');
+    assert.equal((await call(locked.port, 'GET', '/reliability')).status, 200);
+    for (const [u, b] of [['/api/validation/run', { candles: 2000 }], ['/api/forward', { enabled: true }]]) assert.equal((await call(locked.port, 'POST', u, b)).status, 403, u + ' locked in public demo');
+    assert.equal(locked.app.db.get('forward_auto', false), false);
     assert.equal((await call(port, 'POST', '/api/forward', { enabled: true }, { 'Content-Type': 'application/json' })).status, 403, 'CSRF header required');
     for (const b of [{}, { enabled: 'yes' }, { enabled: 1 }, '{bad']) assert.equal((await call(port, 'POST', '/api/forward', b)).status, 400, JSON.stringify(b));
     for (const b of [{}, { candles: 10 }, { candles: 999 }, { candles: 5001 }, { candles: '2000' }, { candles: 2000.5 }]) assert.equal((await call(port, 'POST', '/api/validation/run', b)).status, 400, JSON.stringify(b));
@@ -272,27 +274,27 @@ test('validation: test report file is read only if well-formed; reliability page
   } finally { await a.app.stop(); p.close(); }
 });
 
-test('/healthz: unauthenticated liveness probe, even with login enabled, a foreign Host header and HTTPS required; leaks nothing', async () => {
-  const p = await provider(), { hashPassword } = require('../server.js'), a = await bootApp(p, { APP_PASSWORD_HASH: hashPassword('a long test password'), REQUIRE_HTTPS: '1', TRUST_PROXY: '1' });
-  try { const r = await call(a.port, 'GET', '/healthz'); assert.equal(r.status, 200); assert.deepStrictEqual(r.json, { ok: true }); assert.equal((await call(a.port, 'GET', '/api/health')).status === 200, false, 'detailed health still needs login'); } finally { await a.app.stop(); p.close(); }
+test('/healthz: liveness probe works with a foreign Host header and HTTPS required; leaks nothing', async () => {
+  const p = await provider(), a = await bootApp(p, { REQUIRE_HTTPS: '1', TRUST_PROXY: '1' });
+  try { const r = await call(a.port, 'GET', '/healthz'); assert.equal(r.status, 200); assert.deepStrictEqual(r.json, { ok: true }); assert.equal((await call(a.port, 'GET', '/api/health')).status === 200, false, 'plain http is refused when HTTPS is required (detailed health not served)'); } finally { await a.app.stop(); p.close(); }
 });
 
-test('hosting: binds loopback locally, 0.0.0.0 on Render/production, honours PORT, and a public bind REFUSES to start without a password', async () => {
-  const base = { CROSSCHECK_ENABLED: '0', DB_PATH: ':memory:', AUDIT_LOG_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'host-')) }, hash = require('../server.js').hashPassword('a long test password');
+test('hosting: binds loopback locally, 0.0.0.0 on Render/production, honours PORT, and a public bind starts WITHOUT a password but with the public-demo write lock on', async () => {
+  const base = { CROSSCHECK_ENABLED: '0', DB_PATH: ':memory:', AUDIT_LOG_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'host-')) };
   assert.equal(createApp({ ...base, PORT: '0' }).cfg.host, '127.0.0.1', 'local development stays on loopback');
   assert.equal(createApp({ ...base, PORT: '10000' }).cfg.port, 10000, 'PORT honoured');
-  assert.throws(() => createApp({ ...base, PORT: '10000', RENDER: 'true' }), /APP_PASSWORD_HASH/, 'public bind without auth is refused');
-  assert.throws(() => createApp({ ...base, NODE_ENV: 'production' }), /APP_PASSWORD_HASH/);
-  const r = createApp({ ...base, PORT: '0', RENDER: 'true', RENDER_EXTERNAL_HOSTNAME: 'x.onrender.com', APP_PASSWORD_HASH: hash }); assert.equal(r.cfg.host, '0.0.0.0'); assert.equal(r.cfg.requireHttps, true); assert.equal(r.cfg.trustProxy, true);
-  assert.equal(createApp({ ...base, PORT: '0', RENDER: 'true', REQUIRE_HTTPS: '0', TRUST_PROXY: '0', APP_PASSWORD_HASH: hash }).cfg.requireHttps, false, 'explicit setting wins');
+  assert.equal(createApp({ ...base, PORT: '10000', RENDER: 'true' }).cfg.demo, true, 'public bind: no password needed, demo lock on');
+  assert.equal(createApp({ ...base, NODE_ENV: 'production' }).cfg.demo, true);
+  const r = createApp({ ...base, PORT: '0', RENDER: 'true', RENDER_EXTERNAL_HOSTNAME: 'x.onrender.com' }); assert.equal(r.cfg.host, '0.0.0.0'); assert.equal(r.cfg.demo, true); assert.equal(r.cfg.requireHttps, true); assert.equal(r.cfg.trustProxy, true);
+  assert.equal(createApp({ ...base, PORT: '0', RENDER: 'true', REQUIRE_HTTPS: '0', TRUST_PROXY: '0' }).cfg.requireHttps, false, 'explicit setting wins');
   assert.equal(createApp({ ...base, PORT: '0', HOST: '127.0.0.1', RENDER: 'true' }).cfg.host, '127.0.0.1', 'explicit HOST wins');
   await new Promise((ok) => r.server.listen(0, '0.0.0.0', ok)); const port = r.server.address().port;
   try {
     assert.equal(r.server.address().address, '0.0.0.0');
     const h = await call(port, 'GET', '/healthz'); assert.equal(h.status, 200); assert.deepStrictEqual(h.json, { ok: true });
     const hh = await new Promise((ok, bad) => http.get({ host: '127.0.0.1', port, path: '/healthz', headers: { Host: 'x.onrender.com' } }, (res) => { res.resume(); res.on('end', () => ok(res.statusCode)); }).on('error', bad)); assert.equal(hh, 200, 'probe works with the platform host header and no x-forwarded-proto');
-    const api = await new Promise((ok, bad) => http.get({ host: '127.0.0.1', port, path: '/api/market', headers: { Host: 'x.onrender.com', 'X-Forwarded-Proto': 'https' } }, (res) => { res.resume(); res.on('end', () => ok(res.statusCode)); }).on('error', bad)); assert.equal(api, 401, 'API requires login on the public deployment');
+    const api = await new Promise((ok, bad) => http.get({ host: '127.0.0.1', port, path: '/api/market', headers: { Host: 'x.onrender.com', 'X-Forwarded-Proto': 'https' } }, (res) => { res.resume(); res.on('end', () => ok(res.statusCode)); }).on('error', bad)); assert.notEqual(api, 401, 'API is public (no login)'); assert.notEqual(api, 302);
     assert.notEqual((await call(port, 'GET', '/api/market')).status, 200, 'plain http without the proxy header is refused, not served');
-    const pg = await new Promise((ok, bad) => http.get({ host: '127.0.0.1', port, path: '/', headers: { Host: 'x.onrender.com', 'X-Forwarded-Proto': 'https' } }, (res) => { res.resume(); res.on('end', () => ok(res.headers.location)); }).on('error', bad)); assert.equal(pg, '/login', 'dashboard redirects to login');
+    const pg = await new Promise((ok, bad) => http.get({ host: '127.0.0.1', port, path: '/', headers: { Host: 'x.onrender.com', 'X-Forwarded-Proto': 'https' } }, (res) => { res.resume(); res.on('end', () => ok(res.statusCode)); }).on('error', bad)); assert.equal(pg, 200, 'dashboard opens immediately, no redirect');
   } finally { await r.stop(); }
 });
