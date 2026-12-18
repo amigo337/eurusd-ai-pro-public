@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>כניסת מנהל – EUR/USD AI PRO</title>
+<style>
+:root{--bg:#0c0e0d;--p:#151917;--p2:#1c211e;--l:#2a312d;--t:#e6ebe8;--m:#8a958f;--g:#3ddc84;--r:#ff6b6b;--y:#f2c14e}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--t);font:14px/1.6 "Heebo","Segoe UI",Arial,sans-serif}
+main{max-width:520px;margin:auto;padding:16px}h1{font-size:20px}h1 a{font-size:13px;margin-inline-start:12px;color:var(--g)}
+.c{background:var(--p);border:1px solid var(--l);border-radius:8px;padding:14px;margin-bottom:12px}
+.badge{padding:1px 10px;border-radius:20px;font-size:12px;border:1px solid var(--l);color:var(--m)}
+.ok{color:var(--g);border-color:var(--g)}.bad{color:var(--r);border-color:var(--r)}.warn{color:var(--y);border-color:var(--y)}
+input{width:100%;background:var(--p2);color:var(--t);border:1px solid var(--l);border-radius:6px;padding:8px;font:inherit;direction:ltr;margin:8px 0}
+button{background:var(--p2);color:var(--t);border:1px solid var(--l);border-radius:6px;padding:8px 14px;font:inherit;cursor:pointer}
+button:hover{background:var(--l)}button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(--g);outline-offset:2px}
+a{color:var(--g)}.res{min-height:1.5em;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1>כניסת מנהל <a href="/">חזרה ללוח הבקרה</a></h1>
+<div class="c">
+<div>מצב: <span id="st" class="badge">בודק…</span></div>
+<p style="color:var(--m)">כניסה זו פותחת פעולות שמורות לבעל האתר: בדיקות היסטוריות (Backtest) מול Twelve Data בלבד. שאר ההגבלות של הדמו הציבורי נשארות בתוקף גם למנהל. הכל סימולציה בלבד, ללא כסף אמיתי.</p>
+<form id="f" autocomplete="off">
+<label for="tok">אסימון מנהל (ADMIN_TOKEN)</label>
+<input id="tok" type="password" autocomplete="off" spellcheck="false" maxlength="300">
+<button type="submit" id="in">כניסה</button> <button type="button" id="out" hidden>יציאה</button>
+</form>
+<div class="res" id="res" role="status"></div>
+</div>
+</main>
+<script src="/admin.js"></script>
+</body>
+</html>

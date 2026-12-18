@@ -30,6 +30,8 @@ services:
         value: "120"
       - key: TWELVEDATA_API_KEY
         sync: false          # you enter this in the Render dashboard; never committed
+      - key: ADMIN_TOKEN
+        sync: false          # generate with: npm run gen-admin-token; enter only in the Render dashboard
       - key: PUBLIC_DEMO
         value: "1"            # no login; shared-state controls are locked for public visitors
       - key: ALLOWED_HOSTS

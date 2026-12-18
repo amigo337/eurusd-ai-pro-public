@@ -6,7 +6,7 @@ async function load(){
  try{const rr=await fetch('/api/status',{cache:'no-store'});const s=await rr.json();const m=s.marketData;const b=B[m.status]||['?','warn'];
   badge('md-b',b[0],b[1]);
   $('md-d').textContent=m.error?m.error:(m.lastOkAt?'עודכן לאחרונה: '+new Date(m.lastOkAt).toLocaleTimeString('he-IL')+' · השהיית בקשה '+m.latencyMs+'ms · רענון כל '+m.pollSeconds+' שניות':'');
-  $('auth-d').textContent=s.demo?'מצב דמו ציבורי: פעיל — האתר פתוח לצפייה ללא סיסמה; איפוס נתונים, הגדרות, עצירת חירום, אירועי חדשות ובדיקות חיצוניות נעולים':'מצב מקומי: כל הפעולות פתוחות (השרת מאזין ל-localhost בלבד)';
+  $('auth-d').textContent=s.demo?'מצב דמו ציבורי: פעיל — האתר פתוח לצפייה ללא סיסמה; איפוס נתונים, הגדרות, עצירת חירום, אירועי חדשות ובדיקות חיצוניות נעולים':'מצב מקומי: כל הפעולות פתוחות (השרת מאזין ל-localhost בלבד)';if(s.admin)$('auth-d').textContent+=s.admin.enabled?(s.admin.signedIn?' · מנהל: מחובר':' · כניסת מנהל: /admin'):' · כניסת מנהל לא הוגדרה';
   const t=s.telegram;badge('tg-b',t.configured?(t.lastError?'שגיאה אחרונה':'מוגדר'):'לא מוגדר',t.configured?(t.lastError?'bad':'ok'):'');
   $('tg-d').textContent=t.lastError?'שגיאה אחרונה: '+t.lastError:(t.lastOkAt?'נשלח בהצלחה לאחרונה: '+new Date(t.lastOkAt).toLocaleString('he-IL'):'');
   badge('wh-b',s.webhook.enabled?'פעיל':'כבוי',s.webhook.enabled?'warn':'');badge('db-b',s.database.ok?'תקין':'שגיאה',s.database.ok?'ok':'bad');$('db-d').textContent='קובץ: '+s.database.file;

@@ -20,7 +20,7 @@ Quick start: copy `.env.example` to `.env`, add `TWELVEDATA_API_KEY`, then `npm 
 - `npm run test:report` runs the automated suite and writes `data/test-report.json`, which the dashboard displays.
 
 ## Honest status
-Implemented and tested (against mocks and synthetic data): six agents, decision engine, risk veto, server-side paper trading, backtester (no look-ahead), approval UI, SQLite, Telegram sender, webhook receiver (off by default), CSRF/headers, public-demo write lock (no login).
+Implemented and tested (against mocks and synthetic data): six agents, decision engine, risk veto, server-side paper trading, backtester (no look-ahead), approval UI, SQLite, Telegram sender, webhook receiver (off by default), CSRF/headers, public-demo write lock; owner-only `/admin` login (`ADMIN_TOKEN`) for historical backtesting only.
 **Never run against the real services in development:** Twelve Data, TradingView chart, Telegram, TradingView webhooks, Pine script. **Never tested on Windows or in a real browser.**
 **Not implemented:** institutional-investor module, automated news calendar (manual entry only), multi-user accounts, any broker connection.
 **No profitability is claimed or demonstrated.** The strategy has no demonstrated edge: on random-noise data it loses money after costs, and only the forward (paper) test on live data can say more.

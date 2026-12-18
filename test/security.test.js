@@ -10,10 +10,11 @@ const path = require('path');
 const { createApp } = require('../server.js');
 
 const H = { 'X-Requested-With': 'eurusd-ui', 'Content-Type': 'application/json' };
-let upMode = 'echo', upPort, up;
+let upMode = 'echo', upPort, up, upHits = 0;
 
 before(async () => {
   up = http.createServer((req, res) => {
+    upHits++;
     const u = new URL(req.url, 'http://x'); const key = u.searchParams.get('apikey') || '';
     if (upMode === 'echo') { res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ status: 'error', code: 400, message: `bad key ${key} <img src=x onerror=alert(1)>` })); }
     if (upMode === 'redirect') { res.writeHead(302, { Location: 'http://127.0.0.1:1/steal' }); return res.end(); }
@@ -38,7 +39,7 @@ const raw = (port, { method = 'GET', path: p = '/', headers = {}, body } = {}) =
 });
 const J = (port, p, body, headers = {}) => raw(port, { method: 'POST', path: p, headers: { ...H, ...headers }, body: typeof body === 'string' ? body : JSON.stringify(body) });
 // ---------- no login: public access + demo write-lock ----------
-const LOCKED = [['/api/halt', { halted: true }], ['/api/settings', { minStopPips: 3 }], ['/api/events', { ts: new Date(Date.now() + 3600e3).toISOString(), title: 'x', impact: 'high' }], ['/api/events/delete', { id: 1 }], ['/api/sim/reset', { confirm: true }], ['/api/forward', { enabled: true }], ['/api/validation/run', { candles: 1000 }], ['/api/test/telegram', {}], ['/api/test/marketdata', {}]];
+const LOCKED = [['/api/halt', { halted: true }], ['/api/settings', { minStopPips: 3 }], ['/api/events', { ts: new Date(Date.now() + 3600e3).toISOString(), title: 'x', impact: 'high' }], ['/api/events/delete', { id: 1 }], ['/api/sim/reset', { confirm: true }], ['/api/forward', { enabled: true }], ['/api/validation/run', { candles: 1000 }], ['/api/test/telegram', {}], ['/api/test/marketdata', {}], ['/api/backtest', { candles: 300 }]];
 
 test('public: no login system exists; pages and read APIs open without credentials; login routes are gone', async () => {
   const { app, port } = await boot({ PUBLIC_DEMO: '1' });
@@ -68,7 +69,7 @@ test('demo guard: every shared-state endpoint is 403 for public visitors and cha
     // normal demo actions stay open
     assert.equal((await J(port, '/api/sim/close', {})).status !== 403 || false, true, 'paper close is not demo-locked (409 = nothing open)');
     for (const p of ['/api/decision/approve', '/api/decision/reject']) assert.notEqual(JSON.parse(JSON.stringify({ s: (await J(port, p, {})).status })).s, 403, p + ' not demo-locked');
-    assert.notEqual((await J(port, '/api/backtest', { candles: 50 })).status, 403, 'backtest stays available (validated + rate-limited)');
+    assert.equal((await raw(port, { path: '/api/backtest' })).status, 200, 'stored backtest results stay publicly readable');
   } finally { await app.stop(); }
 });
 
@@ -80,6 +81,77 @@ test('demo guard: off on localhost by default (full local control), on for publi
   assert.equal(createApp({ ...base, RENDER: 'true' }).cfg.demo, true);
   assert.equal(createApp({ ...base, HOST: '0.0.0.0', PUBLIC_DEMO: '0' }).cfg.demo, false, 'explicit override');
   assert.equal(createApp({ ...base, PUBLIC_DEMO: '1' }).cfg.demo, true);
+});
+
+const TOK = 'a'.repeat(8) + 'AdminTokenForTests0123456789abcdef';
+const login = (port, token, h = {}) => J(port, '/api/admin/login', { token }, h);
+const cookieFrom = (r) => ((r.headers['set-cookie'] || [])[0] || '').split(';')[0];
+
+test('admin: ADMIN_TOKEN must be long; without it the admin endpoints do not exist and everything stays locked', async () => {
+  assert.throws(() => createApp({ CROSSCHECK_ENABLED: '0', DB_PATH: ':memory:', ADMIN_TOKEN: 'short' }), /ADMIN_TOKEN/);
+  const { app, port } = await boot({ PUBLIC_DEMO: '1' });
+  try {
+    assert.equal((await login(port, 'anything')).status, 404);
+    const st = JSON.parse((await raw(port, { path: '/api/status' })).body); assert.deepStrictEqual(st.admin, { enabled: false, signedIn: false });
+    assert.equal((await J(port, '/api/backtest', { candles: 300 })).status, 403);
+  } finally { await app.stop(); }
+});
+
+test('admin: public visitors (and forged/foreign cookies) can never trigger provider-consuming actions; the provider is not even called', async () => {
+  const { app, port } = await boot({ PUBLIC_DEMO: '1', ADMIN_TOKEN: TOK, TWELVEDATA_API_KEY: 'k'.repeat(16) });
+  try {
+    await new Promise((r) => setTimeout(r, 50)); const before = upHits;
+    for (const [p, b] of LOCKED) { assert.equal((await J(port, p, b)).status, 403, p); assert.equal((await J(port, p, b, { Cookie: 'adm=' + 'f'.repeat(64) })).status, 403, p + ' forged cookie'); }
+    assert.equal((await J(port, '/api/backtest', { candles: 300 }, { Cookie: 'sid=' + TOK })).status, 403, 'token is not a cookie credential');
+    assert.equal(upHits, before, 'no upstream request was made by public calls');
+    assert.equal(JSON.parse((await raw(port, { path: '/api/status' })).body).admin.signedIn, false);
+  } finally { await app.stop(); }
+});
+
+test('admin: wrong token -> 401 generic; 5 failures lock out even the right token; CSRF header still required; no cookie on failure', async () => {
+  const { app, port } = await boot({ PUBLIC_DEMO: '1', ADMIN_TOKEN: TOK });
+  try {
+    assert.equal((await raw(port, { method: 'POST', path: '/api/admin/login', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: TOK }) })).status, 403, 'CSRF');
+    for (const bad of ['x', ['a'], { $ne: 1 }, 12345, 'a'.repeat(301)]) { const r = await login(port, bad); assert.equal(r.status, 401); assert.equal(r.headers['set-cookie'], undefined); assert.ok(!r.body.includes(TOK)); }
+    assert.equal((await login(port, TOK)).status, 429, 'locked out');
+  } finally { await app.stop(); }
+});
+
+test('admin: login sets HttpOnly SameSite=Strict cookie (Secure behind https); admin can run ONLY the backtest (all other demo locks hold); logout revokes; token never echoed', async () => {
+  const { app, port } = await boot({ PUBLIC_DEMO: '1', ADMIN_TOKEN: TOK, TRUST_PROXY: '1', TWELVEDATA_API_KEY: 'k'.repeat(16) });
+  try {
+    const r = await login(port, TOK); assert.equal(r.status, 200);
+    const sc = r.headers['set-cookie'][0]; assert.match(sc, /HttpOnly/); assert.match(sc, /SameSite=Strict/); assert.doesNotMatch(sc, /Secure/); assert.ok(!r.body.includes(TOK));
+    const c = cookieFrom(r), A = { Cookie: c };
+    assert.equal(JSON.parse((await raw(port, { path: '/api/status', headers: A })).body).admin.signedIn, true);
+    for (const [p, b] of LOCKED.filter(([p]) => p !== '/api/backtest')) assert.equal((await J(port, p, b, A)).status, 403, p + ' stays locked even for the admin');
+    assert.equal(app.view().halted, false, 'admin cannot halt'); assert.equal(app.db.get('forward_auto', false), false);
+    const bt = await J(port, '/api/backtest', { candles: 10 }, A); assert.equal(bt.status, 400, 'admin reaches the real handler (input validation), not the guard');
+    assert.equal((await J(port, '/api/admin/logout', {}, A)).status, 200);
+    assert.equal((await J(port, '/api/backtest', { candles: 10 }, A)).status, 403, 'session revoked');
+    const audit = fs.readFileSync(path.join(app.cfg.auditDir, 'audit.log'), 'utf8'); assert.match(audit, /admin_login/); assert.match(audit, /admin_action/); assert.match(audit, /demo_locked/); assert.ok(!audit.includes(TOK));
+    const r2 = await login(port, TOK, { 'X-Forwarded-Proto': 'https', Origin: `https://127.0.0.1:${port}`, Host: `127.0.0.1:${port}` });
+    assert.match(r2.headers['set-cookie'][0], /Secure/);
+  } finally { await app.stop(); }
+});
+
+test('admin: backtest through the admin session fetches Twelve Data and stays paper-only (no order code, results stored, shared 1/min limit still applies)', async () => {
+  const { app, port } = await boot({ PUBLIC_DEMO: '1', ADMIN_TOKEN: TOK, TWELVEDATA_API_KEY: 'k'.repeat(16) });
+  try {
+    const A = { Cookie: cookieFrom(await login(port, TOK)) }; upMode = 'ok'; const before = upHits;
+    const r1 = await J(port, '/api/backtest', { candles: 300 }, A); assert.notEqual(r1.status, 403); assert.ok(upHits > before, 'provider was called for the admin');
+    const r2 = await J(port, '/api/backtest', { candles: 300 }, A); assert.equal(r2.status, 429, 'rate limit not bypassed by admin');
+    assert.doesNotMatch(fs.readFileSync(path.join(__dirname, '../server.js'), 'utf8') + fs.readFileSync(path.join(__dirname, '../lib/backtest.js'), 'utf8'), /placeOrder|executeOrder|submitOrder|createOrder/i);
+  } finally { await app.stop(); }
+});
+
+test('admin: on localhost without demo mode nothing is locked and /admin page is served; admin page has no inline script', async () => {
+  const { app, port } = await boot({ ADMIN_TOKEN: TOK });
+  try {
+    assert.equal(app.cfg.demo, false); assert.notEqual((await J(port, '/api/backtest', { candles: 10 })).status, 403);
+    const pg = await raw(port, { path: '/admin' }); assert.equal(pg.status, 200); assert.doesNotMatch(pg.body, /<script>(?!\s*<)|\son\w+\s*=/i); assert.ok(!pg.body.includes(TOK));
+    assert.equal((await raw(port, { path: '/admin.js' })).status, 200);
+  } finally { await app.stop(); }
 });
 
 test('demo guard: status/health/validation responses never expose secrets or env values', async () => {

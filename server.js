@@ -22,6 +22,7 @@ const HTML = 'text/html; charset=utf-8', JS = 'text/javascript; charset=utf-8';
 const STATIC = {
   '/': ['index.html', HTML], '/setup': ['setup.html', HTML],
   '/reliability': ['reliability.html', HTML], '/reliability.js': ['reliability.js', JS], '/app.js': ['app.js', JS], '/setup.js': ['setup.js', JS],
+  '/admin': ['admin.html', HTML], '/admin.js': ['admin.js', JS],
 };
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
 
@@ -64,6 +65,8 @@ function createApp(env, opts = {}) {
   const tgCfg = telegram.config(env);
   // --- startup safety checks (fail closed) ---
   // Public demo guard: ON by default whenever the server is reachable beyond this machine. No login exists.
+  cfg.adminToken = (env.ADMIN_TOKEN || '').trim();
+  if (cfg.adminToken && cfg.adminToken.length < 32) throw new Error('ADMIN_TOKEN קצר מדי: נדרשות לפחות 32 תווים (npm run gen-admin-token)');
   cfg.demo = env.PUBLIC_DEMO ? env.PUBLIC_DEMO === '1' : !LOOPBACK.has(cfg.host);
   const bu = new URL(cfg.base);
   if (bu.protocol !== 'https:' && !(bu.protocol === 'http:' && LOOPBACK.has(bu.hostname))) throw new Error('TWELVEDATA_BASE_URL חייב להיות https (או localhost לבדיקות)');
@@ -216,8 +219,21 @@ function createApp(env, opts = {}) {
       req.on('error', () => bad(httpErr(400, 'Read error')));
     });
   }
-  // Public demo: endpoints that change shared state or spend provider/Telegram quota are locked (HTTP 403).
-  const DEMO_LOCKED = new Set(['/api/sim/reset', '/api/settings', '/api/halt', '/api/events', '/api/events/delete', '/api/forward', '/api/validation/run', '/api/test/telegram', '/api/test/marketdata']);
+  // ---------------- administrator session (owner only; separate from the webhook secret) ----------------
+  // ADMIN_TOKEN is a long random secret kept in server env. Login sets an HttpOnly session cookie; the token is never echoed or stored in the page.
+  const adminSessions = new Map(), adminFails = new Map(); let adminGlobalFails = { n: 0, reset: 0 };
+  const cookieOf = (req, name) => { for (const p of String(req.headers.cookie || '').split(';')) { const [k, ...v] = p.trim().split('='); if (k === name) return v.join('='); } return null; };
+  function isAdmin(req) {
+    if (!cfg.adminToken) return false;
+    const sid = cookieOf(req, 'adm'), s = sid && adminSessions.get(sid);
+    if (!s) return false;
+    if (Date.now() > s.exp) { adminSessions.delete(sid); return false; }
+    return true;
+  }
+  // The administrator session unlocks ONLY historical backtesting; every other locked endpoint stays locked for everyone in the public demo.
+  const ADMIN_ALLOWED = new Set(['/api/backtest']);
+  // Public demo: endpoints that change shared state or spend provider/Telegram quota are locked (HTTP 403) unless the administrator is signed in.
+  const DEMO_LOCKED = new Set(['/api/sim/reset', '/api/settings', '/api/halt', '/api/events', '/api/events/delete', '/api/forward', '/api/validation/run', '/api/test/telegram', '/api/test/marketdata', '/api/backtest']);
 
   // ---------------- audit log of simulated actions ----------------
   function auditWrite(rec) {
@@ -266,16 +282,42 @@ function createApp(env, opts = {}) {
       if (o && o !== `${isHttps(req) ? 'https' : 'http'}://${req.headers.host}`) return send(res, 403, { error: 'CSRF: מקור לא תואם' });
     }
 
+    if (method === 'POST' && url === '/api/admin/login') {
+      if (!cfg.adminToken) return send(res, 404, { error: 'לא נמצא' });
+      const n = Date.now(), f = adminFails.get(ip);
+      if ((f && f.n >= 5 && n < f.reset) || (adminGlobalFails.n >= 30 && n < adminGlobalFails.reset)) return send(res, 429, { error: 'יותר מדי ניסיונות. נסה שוב מאוחר יותר.' }, { 'Retry-After': '900' });
+      const b = await readBody(req);
+      const tok = typeof b.token === 'string' && b.token.length <= 300 ? b.token : '';
+      if (tok && crypto.timingSafeEqual(digest(tok), digest(cfg.adminToken))) {
+        adminFails.delete(ip); auditWrite({ event: 'admin_login', ip });
+        for (const [k, v] of adminSessions) if (n > v.exp) adminSessions.delete(k);
+        if (adminSessions.size >= 20) adminSessions.delete(adminSessions.keys().next().value);
+        const sid = crypto.randomBytes(32).toString('hex'); adminSessions.set(sid, { exp: n + 4 * 3600e3 });
+        return send(res, 200, { ok: true }, { 'Set-Cookie': `adm=${sid}; HttpOnly; SameSite=Strict; Path=/; Max-Age=14400${isHttps(req) ? '; Secure' : ''}` });
+      }
+      if (!f || n > f.reset) adminFails.set(ip, { n: 1, reset: n + 900e3 }); else f.n += 1;
+      if (n > adminGlobalFails.reset) adminGlobalFails = { n: 1, reset: n + 900e3 }; else adminGlobalFails.n += 1;
+      auditWrite({ event: 'admin_login_failed', ip });
+      return send(res, 401, { error: 'אסימון שגוי' });
+    }
+    if (method === 'POST' && url === '/api/admin/logout') {
+      const sid = cookieOf(req, 'adm'); if (sid) adminSessions.delete(sid);
+      return send(res, 200, { ok: true }, { 'Set-Cookie': 'adm=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0' });
+    }
     if (cfg.demo && method === 'POST' && DEMO_LOCKED.has(url)) {
-      auditWrite({ event: 'demo_locked', url, ip });
-      return send(res, 403, { error: 'מושבת בדמו הציבורי', demo: true });
+      if (!(ADMIN_ALLOWED.has(url) && isAdmin(req))) {
+        auditWrite({ event: 'demo_locked', url, ip });
+        const adminHint = ADMIN_ALLOWED.has(url) && cfg.adminToken;
+        return send(res, 403, { error: adminHint ? 'פעולה למנהל בלבד. היכנס בכתובת /admin' : 'מושבת בדמו הציבורי', demo: true, adminRequired: Boolean(adminHint) });
+      }
+      auditWrite({ event: 'admin_action', url, ip });
     }
 
     if (method === 'GET' && url === '/api/market') { const v = view(); return send(res, v.usable ? 200 : 503, v); }
     if (method === 'GET' && url === '/api/status') {
       const v = view();
       return send(res, 200, {
-        demo: cfg.demo, httpsRequired: cfg.requireHttps,
+        demo: cfg.demo, admin: { enabled: Boolean(cfg.adminToken), signedIn: isAdmin(req) }, httpsRequired: cfg.requireHttps,
         marketData: { provider: 'Twelve Data', configured: Boolean(cfg.key), envVar: 'TWELVEDATA_API_KEY', status: v.status, error: v.error, lastOkAt: v.lastOkAt, lastAttemptAt: v.lastAttemptAt, latencyMs: v.latencyMs, pollSeconds: cfg.poll },
         tradingview: { needsKey: false, note: 'הגרף נטען בדפדפן מ-TradingView. הוא אינו מעביר נתונים לשרת.' },
         telegram: { configured: Boolean(tgCfg.token && tgCfg.chatId), implemented: true, envVars: ['TELEGRAM_BOT_TOKEN', 'TELEGRAM_CHAT_ID'], lastError: tgState.lastError, lastOkAt: tgState.lastOkAt, events: [...tgCfg.events] },
@@ -415,7 +457,7 @@ function createApp(env, opts = {}) {
     }
   });
   server.requestTimeout = 15000; server.headersTimeout = 10000; server.keepAliveTimeout = 5000;
-  const gc = setInterval(() => { const n = Date.now(); for (const [k, v] of reqCounts) if (n > v.reset) reqCounts.delete(k); }, 60000);
+  const gc = setInterval(() => { const n = Date.now(); for (const [k, v] of reqCounts) if (n > v.reset) reqCounts.delete(k); for (const [k, v] of adminFails) if (n > v.reset) adminFails.delete(k); for (const [k, v] of adminSessions) if (n > v.exp) adminSessions.delete(k); }, 60000);
   gc.unref();
 
   return {
@@ -435,7 +477,7 @@ if (require.main === module) {
   try { app = createApp(process.env); } catch (e) { console.error(e.message); process.exit(1); }
   app.start().then((port) => {
     console.log(`EUR/USD AI PRO: http://${app.cfg.host}:${port}`);
-    console.log(app.cfg.demo ? 'מצב דמו ציבורי: פעיל (בלי התחברות; פעולות כתיבה משותפות נעולות)' : 'מצב מקומי: כל הפעולות פתוחות (HOST מקומי)');
+    console.log(app.cfg.demo ? 'מצב דמו ציבורי: פעיל (צפייה פתוחה; פעולות כתיבה ושימוש במכסות ל-/admin בלבד' + (app.cfg.adminToken ? ')' : ', ADMIN_TOKEN לא הוגדר: הכל נעול)') : 'מצב מקומי: כל הפעולות פתוחות (HOST מקומי)');
     if (!app.cfg.key) console.log(`חסר מפתח נתוני שוק. פתח http://localhost:${port}/setup`);
   });
 }
