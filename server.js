@@ -13,12 +13,15 @@ const { createEngine } = require('./lib/engine');
 const backtest = require('./lib/backtest');
 const telegram = require('./lib/telegram');
 const { netReason } = require('./lib/net');
+const { TF, isTf } = require('./lib/timeframes');
+const { snapshot } = require('./lib/indicators');
+const validation = require('./lib/validation');
 
 const PUB = path.join(__dirname, 'public');
 const HTML = 'text/html; charset=utf-8', JS = 'text/javascript; charset=utf-8';
 const STATIC = {
   '/': ['index.html', HTML], '/setup': ['setup.html', HTML], '/login': ['login.html', HTML],
-  '/app.js': ['app.js', JS], '/setup.js': ['setup.js', JS], '/login.js': ['login.js', JS],
+  '/reliability': ['reliability.html', HTML], '/reliability.js': ['reliability.js', JS], '/app.js': ['app.js', JS], '/setup.js': ['setup.js', JS], '/login.js': ['login.js', JS],
 };
 const PUBLIC_PATHS = new Set(['/login', '/login.js']);
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
@@ -59,24 +62,28 @@ function createApp(env, opts = {}) {
     poll: Math.max(15, Number(env.POLL_SECONDS) || 120),
     timeout: Number(env.REQUEST_TIMEOUT_MS) || 8000,
     staleSec: Number(env.STALE_AFTER_SECONDS) || 600,
-    host: env.HOST || '127.0.0.1',
+    // Explicit HOST wins. On a hosting platform (Render sets RENDER=true; NODE_ENV=production) bind all interfaces so the platform can reach the port; locally stay on loopback.
+    host: env.HOST || (env.RENDER === 'true' || env.NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1'),
     port: env.PORT === '0' ? 0 : Number(env.PORT) || 3000,
     telegram: Boolean(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID),
     hash: (env.APP_PASSWORD_HASH || '').trim(),
-    requireHttps: env.REQUIRE_HTTPS === '1',
-    trustProxy: env.TRUST_PROXY === '1',
+    requireHttps: env.REQUIRE_HTTPS ? env.REQUIRE_HTTPS === '1' : env.RENDER === 'true',
+    trustProxy: env.TRUST_PROXY ? env.TRUST_PROXY === '1' : env.RENDER === 'true',
     cspReportOnly: env.CSP_REPORT_ONLY === '1',
     auditDir: env.AUDIT_LOG_DIR || path.join(__dirname, 'logs'),
     dbPath: env.DB_PATH || path.join(__dirname, 'data', 'eurusd.db'),
     webhookSecret: (env.TRADINGVIEW_WEBHOOK_SECRET || '').trim(),
+    crossUrl: env.CROSSCHECK_ENABLED === '0' ? '' : (env.CROSSCHECK_URL || 'https://api.frankfurter.dev/v1/latest?base=EUR&symbols=USD'),
+    testReport: env.TEST_REPORT_PATH || '',
   };
+  if (cfg.crossUrl) { const cu = new URL(cfg.crossUrl); if (cu.protocol !== 'https:' && !(cu.protocol === 'http:' && LOOPBACK.has(cu.hostname))) throw new Error('CROSSCHECK_URL חייב להיות https'); }
   if (cfg.webhookSecret && cfg.webhookSecret.length < 24) throw new Error('TRADINGVIEW_WEBHOOK_SECRET קצר מדי (מינימום 24 תווים אקראיים)');
   const tgCfg = telegram.config(env);
   // --- startup safety checks (fail closed) ---
   if (!LOOPBACK.has(cfg.host) && !cfg.hash) throw new Error('סירוב להפעלה: HOST אינו מקומי ואין APP_PASSWORD_HASH. הרץ npm run hash-password');
   const bu = new URL(cfg.base);
   if (bu.protocol !== 'https:' && !(bu.protocol === 'http:' && LOOPBACK.has(bu.hostname))) throw new Error('TWELVEDATA_BASE_URL חייב להיות https (או localhost לבדיקות)');
-  const allowedHosts = new Set([...LOOPBACK, ...String(env.ALLOWED_HOSTS || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean)]);
+  const allowedHosts = new Set([...LOOPBACK, ...[env.ALLOWED_HOSTS, env.RENDER_EXTERNAL_HOSTNAME].filter(Boolean).join(',').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean)]);
 
   const st = { error: cfg.key ? null : 'חסר TWELVEDATA_API_KEY בקובץ .env', lastOkAt: null, lastAttemptAt: null, latencyMs: null, last: null, fails: 0 };
   const db = openDb(cfg.dbPath);
@@ -87,14 +94,14 @@ function createApp(env, opts = {}) {
     const id = db.notify(type, title, body);
     if (tgCfg.token && tgCfg.chatId && tgCfg.events.has(type)) {
       db.setTg(id, 'sending');
-      telegram.send(tgCfg, `${title}\n${body || ''}`).then((r) => { try { db.setTg(id, r.ok ? 'sent' : 'failed: ' + r.error); } catch (_) { /* db closed */ } if (r.ok) tgState.lastOkAt = Date.now(); else tgState.lastError = r.error; }).catch(() => {});
+      telegram.send(tgCfg, `${title}\n${body || ''}`).then((r) => { try { db.setTg(id, r.ok ? 'sent' : 'failed: ' + r.error); } catch (_) { /* db closed */ } if (r.ok) tgState.lastOkAt = Date.now(); else { tgState.lastError = r.error; db.logError('telegram', r.error); } }).catch(() => {});
     }
     return id;
   }
   const paper = createPaper(db, getSettings);
   const engine = createEngine({ db, paper, getSettings, notify, isHalted: () => ctl.halted });
-  const sessions = new Map(), loginFails = new Map(), reqCounts = new Map(), seenIds = new Set();
-  let timer = null, stopped = false, lastTest = 0, lastTgTest = 0, lastBt = 0, auditBytes = 0;
+  const tfCache = new Map(), tfLast = new Map(), sessions = new Map(), loginFails = new Map(), reqCounts = new Map(), seenIds = new Set();
+  let timer = null, stopped = false, lastCrossReq = 0, lastTest = 0, lastTgTest = 0, lastBt = 0, auditBytes = 0;
 
   const scrub = (s) => {
     let o = String(s);
@@ -106,7 +113,7 @@ function createApp(env, opts = {}) {
   function parse(j) {
     if (!j || !Array.isArray(j.values) || j.values.length === 0) throw new Error('התגובה מהספק לא כוללת נרות');
     return j.values.map((v) => {
-      const t = Date.parse(String(v.datetime).replace(' ', 'T') + 'Z');
+      const dt = String(v.datetime), t = Date.parse((dt.length === 10 ? dt + 'T00:00:00' : dt.replace(' ', 'T')) + 'Z');
       const o = Number(v.open), h = Number(v.high), l = Number(v.low), c = Number(v.close);
       const ok = [t, o, h, l, c].every(Number.isFinite) && [o, h, l, c].every((x) => x > 0.5 && x < 2) && h >= l;
       if (!ok) throw new Error('נר לא תקין בתגובת הספק (ערכים חסרים או מחוץ לטווח הגיוני)');
@@ -114,10 +121,10 @@ function createApp(env, opts = {}) {
     }).sort((a, b) => Date.parse(a.t) - Date.parse(b.t));
   }
 
-  async function fetchSeries(n) {
+  async function fetchSeries(n, interval = '5min') {
     const ac = new AbortController(), to = setTimeout(() => ac.abort(), cfg.timeout);
     try {
-      const url = `${cfg.base}/time_series?symbol=EUR/USD&interval=5min&outputsize=${n}&timezone=UTC&apikey=${encodeURIComponent(cfg.key)}`;
+      const url = `${cfg.base}/time_series?symbol=EUR/USD&interval=${interval}&outputsize=${n}&timezone=UTC&apikey=${encodeURIComponent(cfg.key)}`;
       const r = await fetch(url, { signal: ac.signal, redirect: 'error' });
       const text = await r.text();
       let j;
@@ -136,10 +143,25 @@ function createApp(env, opts = {}) {
       const candles = await fetchSeries(100), lastC = candles[candles.length - 1];
       st.last = { candles, price: lastC.c, candleTime: lastC.t, fetchedAt: new Date().toISOString() };
       st.lastOkAt = st.last.fetchedAt; st.latencyMs = Date.now() - t0; st.error = null; st.fails = 0;
-    } catch (e) { st.fails += 1; st.latencyMs = null; st.error = explain(e); }
-    try { const v = view(); engine.onStatus(v.status, v.error); if (st.last && !st.error) engine.onMarket(st.last.candles, clock()); } catch (e) { console.error('engine error:', scrub(e && e.stack ? e.stack : e)); }
+    } catch (e) { st.fails += 1; st.latencyMs = null; st.error = explain(e); try { db.logError('market-data', st.error); } catch (_) { /* db closed */ } }
+    try { const v = view(); engine.onStatus(v.status, v.error); if (st.last && !st.error) engine.onMarket(st.last.candles, clock()); } catch (e) { console.error('engine error:', scrub(e && e.stack ? e.stack : e)); try { db.logError('engine', scrub(e && e.message)); } catch (_) { /* db closed */ } }
+    maybeCrosscheck().catch(() => {});
   }
 
+  // ---- validation state ----
+  let lastCross = 0;
+  async function runCrosscheck(force) {
+    if (!cfg.crossUrl) return null; const v = view(), n = clock();
+    if (!force && n - lastCross < 3600e3) return null; lastCross = n;
+    const r = await validation.crosscheck({ url: cfg.crossUrl, ourPrice: v.usable ? v.price : NaN, timeout: cfg.timeout, now: n }); db.set('crosscheck', r);
+    if (!r.ok) try { db.logError('crosscheck', r.error); } catch (_) { /* db closed */ } return r;
+  }
+  const maybeCrosscheck = () => (view().usable ? runCrosscheck(false) : Promise.resolve(null));
+  function readTests() {
+    const f = cfg.testReport || (cfg.dbPath === ':memory:' ? '' : path.join(path.dirname(cfg.dbPath), 'test-report.json'));
+    try { const j = JSON.parse(fs.readFileSync(f, 'utf8')); return [j.at, j.tests, j.pass, j.fail].every(Number.isFinite) ? j : null; } catch (_) { return null; }
+  }
+  const validationReport = () => validation.build({ view: view(), db, settings: getSettings(), hist: db.get('validation_hist', null), crossRes: db.get('crosscheck', null), tests: readTests(), now: clock() });
   function view() {
     const now = clock(), L = st.last;
     let status;
@@ -250,6 +272,10 @@ function createApp(env, opts = {}) {
   // ---------------- request handler ----------------
   async function handle(req, res) {
     secHeaders(res, req);
+    if (req.method === 'GET' && (req.url || '').split('?')[0] === '/healthz') { // unauthenticated liveness probe for the host platform: reveals nothing but up/down + DB reachability
+      let dbOk = false; try { db.get('halted'); dbOk = true; } catch (_) { /* reported below */ }
+      res.writeHead(dbOk ? 200 : 503, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); return res.end(JSON.stringify({ ok: dbOk }));
+    }
     if (!allowedHosts.has(hostOf(req))) { res.writeHead(403); return res.end('Forbidden host'); }
     if (cfg.requireHttps && !isHttps(req)) { res.writeHead(403); return res.end('HTTPS required'); }
     const ip = clientIp(req), url = req.url.split('?')[0], method = req.method;
@@ -317,6 +343,47 @@ function createApp(env, opts = {}) {
       return send(res, 200, { halted: ctl.halted });
     }
     const ok = (o) => send(res, 200, o);
+    if (method === 'GET' && url === '/api/candles') {
+      const q = new URL(req.url, 'http://x').searchParams, tf = q.get('tf') || 'M5', n = q.get('n') === null ? 200 : Number(q.get('n'));
+      if (!isTf(tf)) throw httpErr(400, 'tf חייב להיות אחד מ-' + Object.keys(TF).join(', '));
+      if (!Number.isInteger(n) || n < 60 || n > 500) throw httpErr(400, 'n חייב להיות מספר שלם בין 60 ל-500');
+      if (!cfg.key) return send(res, 503, { ok: false, tf, error: 'חסר TWELVEDATA_API_KEY בקובץ .env' });
+      const ck = tf + ':' + n, hit = tfCache.get(ck), now = clock();
+      if (hit && now - hit.at < TF[tf].ttl * 1000) return ok({ ...hit.body, cached: true });
+      const gate = tfLast.get(tf); if (gate && Date.now() - gate < 5000) return send(res, 429, { ok: false, tf, error: 'בקשות תכופות מדי לאותו טווח זמן, נסה שוב בעוד כמה שניות' });
+      tfLast.set(tf, Date.now());
+      let cs; try { cs = await fetchSeries(n, TF[tf].iv); } catch (e) { return send(res, 502, { ok: false, tf, error: explain(e) }); }
+      cs = cs.filter((c) => Date.parse(c.t) + TF[tf].ms <= now);
+      if (cs.length < 30) return send(res, 502, { ok: false, tf, error: 'התקבלו מעט מדי נרות סגורים מהספק' });
+      const body = { ok: true, tf, source: 'Twelve Data', fetchedAt: new Date(now).toISOString(), candles: cs, indicators: snapshot(cs), closedOnly: true, cached: false };
+      tfCache.set(ck, { at: now, body }); if (tfCache.size > 40) tfCache.delete(tfCache.keys().next().value);
+      return ok(body);
+    }
+    if (method === 'GET' && url === '/api/health') {
+      const v = view(), n = clock();
+      return ok({ server: { ok: true, uptimeSec: Math.round(process.uptime()), node: process.version }, marketData: { status: v.status, error: v.error, ageSec: v.ageSec, lastOkAt: v.lastOkAt, latencyMs: v.latencyMs, failures: st.fails },
+        database: { ok: (() => { try { db.get('halted'); return true; } catch (_) { return false; } })() }, analysis: { lastDecisionAt: (db.latestDecision() || {}).ts || null, lastCandle: (db.latestDecision() || {}).candleTime || null },
+        telegram: { configured: Boolean(tgCfg.token && tgCfg.chatId), lastError: tgState.lastError }, halted: ctl.halted, webhook: Boolean(cfg.webhookSecret), serverTime: new Date(n).toISOString() });
+    }
+    if (method === 'GET' && url === '/api/validation') return ok({ ...validationReport(), forward: { auto: db.get('forward_auto', false) === true, startedAt: db.get('forward_start', null) }, crosscheckConfigured: Boolean(cfg.crossUrl) });
+    if (method === 'POST' && url === '/api/validation/crosscheck') {
+      if (!cfg.crossUrl) throw httpErr(400, 'ההשוואה למקור עצמאי כבויה (CROSSCHECK_ENABLED=0)'); if (Date.now() - lastCrossReq < 30000) throw httpErr(429, 'המתן 30 שניות בין השוואות');
+      lastCrossReq = Date.now(); return ok(await runCrosscheck(true));
+    }
+    if (method === 'POST' && url === '/api/validation/run') {
+      const b = await readBody(req);
+      if (!Number.isInteger(b.candles) || b.candles < 1000 || b.candles > 5000) throw httpErr(400, 'candles חייב להיות מספר שלם בין 1000 ל-5000');
+      if (!cfg.key) throw httpErr(400, 'חסר TWELVEDATA_API_KEY. אפשר גם להריץ npm run validate -- file.csv');
+      if (Date.now() - lastBt < 60000) throw httpErr(429, 'המתן דקה בין בדיקות היסטוריות (מגבלת קריאות של הספק)'); lastBt = Date.now();
+      let cs; try { cs = (await fetchSeries(b.candles)).filter((c) => Date.parse(c.t) + 300000 <= clock()); } catch (e) { throw httpErr(502, 'משיכת נתונים היסטוריים נכשלה: ' + explain(e)); }
+      let split; try { split = validation.splitRun(cs, getSettings()); } catch (e) { throw httpErr(422, e.message); }
+      db.set('validation_hist', { at: clock(), source: 'Twelve Data', candles: cs.length, split }); auditWrite({ event: 'validation_run', candles: cs.length, ip }); return ok(validationReport());
+    }
+    if (method === 'POST' && url === '/api/forward') {
+      const b = await readBody(req); if (typeof b.enabled !== 'boolean') throw httpErr(400, 'enabled חייב להיות boolean');
+      db.set('forward_auto', b.enabled); if (b.enabled && !db.get('forward_start', null)) db.set('forward_start', clock());
+      auditWrite({ event: b.enabled ? 'forward_on' : 'forward_off', ip }); notify('forward', b.enabled ? 'בדיקה קדימה הופעלה (עסקאות נייר אוטומטיות)' : 'בדיקה קדימה כובתה', 'סימולציה בלבד'); return ok({ auto: b.enabled, startedAt: db.get('forward_start', null) });
+    }
     if (method === 'GET' && url === '/api/decision') return ok({ decision: db.latestDecision(), now: clock() });
     if (method === 'GET' && url === '/api/decisions') return ok({ decisions: db.recentDecisions(30) });
     if (method === 'POST' && (url === '/api/decision/approve' || url === '/api/decision/reject')) {
